@@ -627,6 +627,35 @@ progress.
 
 ---
 
+## Contracts, navigation and layer cache (latest batch)
+
+This section supersedes older notes above where they disagree.
+
+- **Contracts** — `data/contracts.ts` builds offers (courier / survey / response to
+  a live event), payouts, ranks and upgrades. The store owns `contract`, `offers`,
+  `credits`, `upgrades` and the actions `acceptContract`, `interact`, `rideTo`,
+  `buyUpgrade`. `credits` is the citizen's wallet; `economy.credits` is the city's.
+  UI: `ContractTracker` (HUD) and `panels/JobsPanel`.
+- **Guidance** — `engine/guidance.ts` draws the see-through window, YOU marker,
+  route dots and stop beacon.
+- **Occlusion and picking** — `CityEngine.occluderAt(x, y)` finds the building that
+  hides a ground point by stepping one cell towards the viewer per `TILE_H` of
+  height. Hover, click, entity hit-tests and the see-through window all use it, so
+  what is highlighted is what gets clicked in both modes.
+- **Layer cache** — ground + city are baked with a 96 px margin and slid (or briefly
+  scaled) while the camera moves; a new bake runs in the worker. Call
+  `contentRev += 1` when baked *content* changes; camera moves need nothing.
+- **Walk mask** — cells no street reaches count as blocked. A* uses a heap, covers
+  the whole map and never cuts building corners.
+- **Events** — the engine takes the full list (`setEvents`), so overlapping events
+  all render. Failure chains stop after `MAX_CASCADE_CHAIN` links. Only
+  player-triggered events change faction standing (`CIVIC_REACTIONS`), and each
+  action has a 90 s cooldown.
+- **Follow zoom** — zooming while the camera is locked changes `followZoom` and
+  keeps the lock.
+
+---
+
 ## HUD and panels
 
 `App.tsx` renders the canvas and a pointer-events-none HUD containing:

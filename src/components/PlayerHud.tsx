@@ -14,6 +14,7 @@ export function PlayerHud() {
   const locatePlayer = useCityStore((s) => s.locatePlayer)
   const togglePlayerMode = useCityStore((s) => s.togglePlayerMode)
   const playerStop = useCityStore((s) => s.playerStop)
+  const credits = useCityStore((s) => s.credits)
   const profile = useSocialStore((s) => s.profile)
   const signOut = useSocialStore((s) => s.signOut)
 
@@ -29,6 +30,7 @@ export function PlayerHud() {
         <span className={`player-hud__dot ${moving ? 'player-hud__dot--moving' : ''}`} />
       </div>
       <div className="player-hud__info">
+        <div className="player-hud__credits">{credits.toLocaleString('en-US')} CR</div>
         <div className="player-hud__coords">{x} × {y}</div>
         <div className={`player-hud__mode ${follow ? 'player-hud__mode--locked' : ''}`}>
           {follow ? 'CAM LOCK' : mode.toUpperCase()}

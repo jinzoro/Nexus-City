@@ -1,6 +1,7 @@
 import type { ReactNode, SVGProps } from 'react'
 
 export type IconName =
+  | 'jobs'
   | 'map'
   | 'sectors'
   | 'transit'
@@ -36,6 +37,13 @@ export type IconName =
   | 'target'
 
 const PATHS: Record<IconName, ReactNode> = {
+  jobs: (
+    <>
+      <path d="M3 8h18v11H3Z" />
+      <path d="M8.5 8V5h7v3M3 13h18" />
+      <path d="M10.5 11.5h3v3h-3Z" fill="currentColor" stroke="none" />
+    </>
+  ),
   settings: (
     <>
       <path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" opacity=".35" />

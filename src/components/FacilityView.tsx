@@ -8,6 +8,8 @@ import { useSocialStore } from '../social/useSocialStore'
 import {
   buildFloorPlan,
   drawFloorPlan,
+  followPlanPath,
+  planPath,
   planWalkable,
   spawnNpcs,
   spawnPlayer,
@@ -359,6 +361,8 @@ export function FacilityView() {
   const myProfile = useSocialStore((s) => s.profile)
   const myId = useSocialStore((s) => s.profile?.id ?? null)
   const signOut = useSocialStore((s) => s.signOut)
+  /** Occupants whose favour you already earned this session. */
+  const rewarded = useRef(new Set<string>())
   const building = getBuilding(selectedId)
   const totalFloors = building ? Math.min(24, Math.max(6, Math.round(building.floors))) : 6
   const visitors = useMemo(
@@ -371,7 +375,7 @@ export function FacilityView() {
   const visitorsKey = visitors.map((v) => `${v.name}:${v.self}`).join('|')
 
   useEffect(() => {
-    if (!building) return
+    if (!open || !building) return
     setPower(building.status !== 'OFFLINE')
     setSecurity(building.status !== 'RESTRICTED')
     setComms(true)
@@ -380,11 +384,11 @@ export function FacilityView() {
     setWalking(useCityStore.getState().facilityWalkIn)
     setLogs([
       `> HANDSHAKE ACCEPTED // NODE ${building.id.slice(-6).toUpperCase()}`,
-      `> ACCESS LEVEL 04 GRANTED TO CITIZEN NX-8841`,
+      `> ACCESS LEVEL 04 GRANTED TO ${useSocialStore.getState().profile?.handle ?? 'GUEST CITIZEN'}`,
       `> ${building.systems.toLocaleString('en-US')} SYSTEMS REPORTING`,
       `> AWAITING OPERATOR INPUT`,
     ])
-  }, [building])
+  }, [open, building])
 
   useEffect(() => {
     if (!open || !building || view !== 'plan') return
@@ -395,6 +399,7 @@ export function FacilityView() {
     playerRef.current = {
       ...spawn,
       facing: 'up',
+      path: [],
       body: myProfile?.body ?? DEFAULT_CITIZEN.body,
       visor: myProfile?.visor ?? DEFAULT_CITIZEN.visor,
       built: myProfile?.built ?? DEFAULT_CITIZEN.built,
@@ -423,6 +428,9 @@ export function FacilityView() {
       arrowright: 'right',
     }
     const onKey = (event: KeyboardEvent) => {
+      // Never steal letters from the floor chat, or browser shortcuts.
+      const tag = (event.target as HTMLElement | null)?.tagName ?? ''
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || event.ctrlKey || event.metaKey || event.altKey) return
       const dir = map[event.key.toLowerCase()]
       if (!dir) return
       event.preventDefault()
@@ -443,10 +451,16 @@ export function FacilityView() {
       if (p) {
         const vx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0)
         const vy = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0)
+        const speed = 4.4
         p.walking = vx !== 0 || vy !== 0
-        if (vx !== 0 || vy !== 0) {
+        if (!p.walking && p.path.length) {
+          const { x, y } = p
+          p.walking = followPlanPath(p, speed * dt)
+          if (Math.abs(p.x - x) > Math.abs(p.y - y)) p.facing = p.x > x ? 'right' : 'left'
+          else if (p.y !== y) p.facing = p.y > y ? 'down' : 'up'
+        } else if (p.walking) {
+          p.path = []
           const len = Math.hypot(vx, vy)
-          const speed = 4.4
           const blocked = (x: number, y: number) => {
             if (!planWalkable(plan, x, y)) return true
             for (const n of npcsRef.current) {
@@ -503,7 +517,7 @@ export function FacilityView() {
       last = now
       ctx.setTransform(scale, 0, 0, scale, 0, 0)
       if (plan) {
-        stepNpcs(npcsRef.current, plan, dt, building.seed + floor * 7)
+        stepNpcs(npcsRef.current, plan, dt)
         drawFloorPlan(ctx, plan, building, npcsRef.current, {
           width,
           height,
@@ -554,8 +568,12 @@ export function FacilityView() {
         best = n
       }
     }
-    if (!best) return
     const plan = buildFloorPlan(building, floor)
+    if (!best) {
+      const p = playerRef.current
+      if (walking && p) p.path = planPath(plan, p.x, p.y, gx, gy)
+      return
+    }
     setDialogue({ npc: best, tree: dialogueFor(plan.archetype, best.role, building.name), reply: null })
     log(`SIGNAL LOCK // ${best.name} // ${best.role}`)
   }
@@ -564,7 +582,9 @@ export function FacilityView() {
     setDialogue((current) => (current ? { ...current, reply: reply.reply } : current))
     log(`REPLY // ${reply.label}${reply.codexId ? ' // CODEX LOGGED' : ''}`)
     if (reply.codexId) discoverCodex(reply.codexId)
-    if (reply.faction && reply.delta) {
+    const key = `${building.id}:${floor}:${dialogue?.npc.id}`
+    if (reply.faction && reply.delta && !rewarded.current.has(key)) {
+      rewarded.current.add(key)
       adjustRep(reply.faction, reply.delta)
       pushToast({
         title: 'STANDING UPDATED',
@@ -605,9 +625,11 @@ export function FacilityView() {
             <span className="facility-access">
               <span className="live-dot" /> ACCESS GRANTED
             </span>
-            <button className="icon-btn icon-btn--small" onClick={() => void signOut()} title="Log out of NEXUS" aria-label="Log out">
-              <Icon name="logout" size={15} />
-            </button>
+            {myProfile ? (
+              <button className="icon-btn icon-btn--small" onClick={() => void signOut()} title="Log out of NEXUS" aria-label="Log out">
+                <Icon name="logout" size={15} />
+              </button>
+            ) : null}
             <button className="icon-btn icon-btn--small" onClick={closeFacility} title="Exit facility [Esc]">
               <Icon name="close" size={15} />
             </button>
@@ -635,11 +657,11 @@ export function FacilityView() {
                     className={walking ? 'facility-view-toggle__on' : ''}
                     onClick={() => {
                       setWalking((v) => {
-                        log(v ? 'AVATAR HALTED // READ-ONLY FEED' : 'AVATAR DEPLOYED // WASD TO WALK')
+                        log(v ? 'AVATAR HALTED // READ-ONLY FEED' : 'AVATAR DEPLOYED // WASD OR CLICK TO WALK')
                         return !v
                       })
                     }}
-                    title="Walk the floor plan with WASD"
+                    title="Walk the floor plan with WASD, or click where to go"
                   >
                     ON FOOT
                   </button>
@@ -672,7 +694,7 @@ export function FacilityView() {
                     </button>
                   ))}
                 </div>
-                {walking ? <span className="facility-dialogue__hint">WASD TO WALK // CLICK AN OCCUPANT TO TALK</span> : null}
+                {walking ? <span className="facility-dialogue__hint">WASD OR CLICK THE FLOOR TO WALK // CLICK AN OCCUPANT TO TALK</span> : null}
               </div>
             ) : null}
             <div className="facility-visual__legend">

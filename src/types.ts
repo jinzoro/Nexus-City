@@ -367,6 +367,8 @@ export interface CityEvent {
   startedAt: number
   duration: number
   severity: 'info' | 'warning' | 'critical'
+  /** How many links down a failure chain this event is; 0 or absent = a root event. */
+  chain?: number
 }
 
 export interface CityData {
@@ -410,6 +412,9 @@ export interface GoalContext {
   codexFound: string[]
   bookmarks: Bookmark[]
   festivalsThrown: number
+  jobsDone: number
+  ridesTaken: number
+  creditsEarned: number
 }
 
 export interface CameraInfo {

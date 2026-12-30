@@ -6,7 +6,7 @@ import { PanelShell } from './PanelShell'
 
 export function SectorsPanel() {
   const city = useCityStore((s) => s.city)
-  const engine = useCityStore((s) => s.engine)
+  const jump = useCityStore((s) => s.jump)
   const visited = useCityStore((s) => s.visitedDistricts)
   const setPanel = useCityStore((s) => s.setPanel)
 
@@ -51,7 +51,7 @@ export function SectorsPanel() {
                 <span>{d.atmosphere}</span>
               </div>
               <div className="sector-card__actions">
-                <button className="mini-btn" onClick={() => engine?.focusDistrict(d.id, 0.95)}>
+                <button className="mini-btn" onClick={() => jump((e) => e.focusDistrict(d.id, 0.95))}>
                   <Icon name="locate" size={12} /> FOCUS
                 </button>
                 <button className="mini-btn" onClick={() => setPanel('transit')}>

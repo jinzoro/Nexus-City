@@ -29,42 +29,12 @@ import { PhotoModeBar } from './components/PhotoModeBar'
 import { NewsTicker } from './components/NewsTicker'
 import { Onboarding } from './components/Onboarding'
 import { MobileHint } from './components/MobileHint'
-import { Icon } from './components/Icons'
 import { createNewsItem } from './data/world'
+import { phaseForHour } from './sim/economy'
+import { ContractTracker } from './components/ContractTracker'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-
-/** Map the wall-clock hour onto the cavern's artificial day cycle. */
-function daylightForClock(now: Date) {
-  const hour = now.getHours() + now.getMinutes() / 60
-  // Peaks at 13:00, trough at 01:00 — the cavern never goes fully black.
-  const cycle = Math.cos(((hour - 13) / 24) * Math.PI * 2)
-  return clamp(0.12 + ((cycle + 1) / 2) * 0.88, 0.12, 1)
-}
-
-/** Convert a store clock ("HH:MM:SS") onto today's date for the cycle math. */
-function clockToDate(clock: string) {
-  const [h, m, s] = clock.split(':').map(Number)
-  const d = new Date()
-  d.setHours(Number.isFinite(h) ? h : 0, Number.isFinite(m) ? m : 0, Number.isFinite(s) ? s : 0, 0)
-  return d
-}
-
-/** Weather label → renderer presentation. */
-function weatherKindForState(label: string) {
-  if (label.includes('DRIZZLE')) return 'rain' as const
-  if (label.includes('HAZE')) return 'haze' as const
-  if (label.includes('FESTIVAL')) return 'festival' as const
-  return 'clear' as const
-}
-
-/** Day-cycle phases for the HUD label. */
-function phaseLabel(daylight: number) {
-  if (daylight >= 0.8) return 'ARTIFICIAL NOON'
-  if (daylight >= 0.55) return 'SHIFT CYCLE'
-  if (daylight >= 0.3) return 'CONDENSER DUSK'
-  return 'DEEP NIGHT CYCLE'
-}
 
 export default function App() {
   const [city, setCity] = useState<CityData | null>(null)
@@ -82,7 +52,6 @@ export default function App() {
   const audioEnabled = useCityStore((s) => s.audioEnabled)
   const photoMode = useCityStore((s) => s.photoMode)
   const scanMode = useCityStore((s) => s.scanMode)
-  const weather = useCityStore((s) => s.weather)
   const clock = useCityStore((s) => s.clock)
   const quality = useCityStore((s) => s.quality)
   const workerLayers = useCityStore((s) => s.workerLayers)
@@ -169,6 +138,9 @@ export default function App() {
           severity: 'info',
         })
       },
+      onNoRoute: () => {
+        useCityStore.getState().pushToast({ title: 'NO ROUTE', message: 'Your citizen cannot walk there.', severity: 'warning' })
+      },
     })
     useCityStore.getState().setEngine(engine)
     engine.setQuality(useCityStore.getState().quality)
@@ -244,6 +216,8 @@ export default function App() {
       const deep = new URLSearchParams(window.location.hash.replace(/^#/, ''))
       const cell = deep.get('cell')
       const state = useCityStore.getState()
+      const node = state.getBuilding(deep.get('node'))
+      if (node && node.id !== state.selectedId) state.engine?.focusBuilding(node, 1.2)
       if (cell) {
         const [cx, cy, z] = cell.split(',').map(Number)
         if (Number.isFinite(cx) && Number.isFinite(cy)) state.engine?.focusCell(cx, cy, Number.isFinite(z) ? z : 0.8)
@@ -263,20 +237,11 @@ export default function App() {
           d.getSeconds(),
         ).padStart(2, '0')}`,
       )
-      // daylight no longer fed to engine for raw pixel output
-      // const daylight = daylightForClock(d)
-      // state.engine?.setEnvironment({ daylight })
     }
     update()
     const timer = window.setInterval(update, 1000)
     return () => window.clearInterval(timer)
   }, [])
-
-  // Weather presentation follows the store's weather label.
-  useEffect(() => {
-    // weather no longer fed to engine for raw pixel output
-    // useCityStore.getState().engine?.setEnvironment({ weather: weatherKindForState(weather.label) })
-  }, [weather.label])
 
   // Ambient audio follows the camera district
   useEffect(() => {
@@ -382,19 +347,26 @@ export default function App() {
     }
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      const typing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')
+      const state = useCityStore.getState()
+      // The city only listens once the player is actually in it.
+      const { sessionLocked, recovery } = useSocialStore.getState()
+      if (!state.engine || !state.introDone || sessionLocked || recovery) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        useCityStore.getState().setSearchOpen(true)
+        state.clearMoveKeys()
+        state.setSearchOpen(true)
         return
       }
       if (typing) return
+      // Leave browser shortcuts alone (Ctrl+S used to walk the citizen south).
+      if (event.ctrlKey || event.metaKey || event.altKey) return
 
-      const state = useCityStore.getState()
       const key = event.key.toLowerCase()
 
       if (event.key === 'Escape') {
-        if (state.helpOpen) state.setHelpOpen(false)
+        if (!state.onboardingDone) state.finishOnboarding()
+        else if (state.helpOpen) state.setHelpOpen(false)
         else if (state.photoMode) state.setPhotoMode(false)
         else if (state.searchOpen) state.setSearchOpen(false)
         else if (state.facilityOpen) state.closeFacility()
@@ -404,6 +376,8 @@ export default function App() {
         return
       }
 
+      if (!state.onboardingDone) return
+
       const move = MOVE_KEYS[key]
       if (move) {
         if (key.startsWith('arrow')) event.preventDefault()
@@ -411,12 +385,13 @@ export default function App() {
         return
       }
 
-      const panels = { m: 'map', x: 'sectors', t: 'transit', y: 'systems', n: 'messages', p: 'profile', g: 'settings' } as const
+      const panels = { j: 'jobs', m: 'map', x: 'sectors', t: 'transit', y: 'systems', n: 'messages', p: 'profile', g: 'settings' } as const
       if (key in panels) {
         state.clearMoveKeys()
         state.togglePanel(panels[key as keyof typeof panels])
         return
       }
+      if (key === 'e' && !state.activePanel && !state.facilityOpen) state.interact()
       if (key === 'o') state.engine?.overview()
       if (key === 'l') { state.clearMoveKeys(); state.locatePlayer() }
       if (key === 'c') { state.clearMoveKeys(); state.togglePlayerMode() }
@@ -472,6 +447,7 @@ export default function App() {
           <div className="hud">
             <TopBar />
             <EventFeed />
+            <ContractTracker />
             <PlayerHud />
             <SideControls />
             <TouchStick />
@@ -507,13 +483,8 @@ export default function App() {
               </div>
               <div className="coord-rail__row coord-rail__row--muted">
                 <span className="coord-rail__key">CYCLE</span>
-                <span>{phaseLabel(daylightForClock(clockToDate(clock)))}</span>
+                <span>{phaseForHour(Number(clock.slice(0, 2)))}</span>
               </div>
-            </div>
-            <div className="hud-help">
-              <span><Icon name="search" size={10} /> CTRL+K SEARCH</span>
-              <span><Icon name="map" size={10} /> DRAG TO PAN</span>
-              <span><Icon name="target" size={10} /> SCROLL TO ZOOM</span>
             </div>
             <SelectionPanel />
             <EntityCard />
@@ -522,7 +493,9 @@ export default function App() {
             <NewsTicker />
           </div>
           <Panels />
-          <FacilityView />
+          <ErrorBoundary onClose={() => useCityStore.getState().closeFacility()}>
+            <FacilityView />
+          </ErrorBoundary>
           <SearchPalette />
           <PhotoModeBar />
           <Onboarding />

@@ -14,7 +14,8 @@ export interface View {
   height: number
   camera: Camera
   time: number
-  event: CityEvent | null
+  /** Every live event, oldest first. */
+  events: CityEvent[]
   overlay: OverlayMode
   city: CityData
   photoMode?: boolean
@@ -144,11 +145,15 @@ export function isPointInBounds(px: number, py: number, bounds: { minX: number; 
 }
 
 export function isPowerOut(view: View, b: Building) {
-  return view.event?.type === 'power' && view.event.district === b.district
+  return districtDim(view, b.district) < 1
+}
+
+export function hasEvent(view: View, type: CityEvent['type']) {
+  return view.events.some((e) => e.type === type)
 }
 
 export function districtDim(view: View, district: string) {
-  if (view.event?.type === 'power' && view.event.district === district) return 0.38
+  if (view.events.some((e) => e.type === 'power' && e.district === district)) return 0.38
   return 1
 }
 

@@ -1,7 +1,7 @@
 # NEXUS // UNDERGROUND MEGAPOLIS
 
 A full-screen, real-time **pixel-art cyberpunk city** where the city itself is the
-interface. There is no landing page and no scrolling document: you arrive inside
+interface. You arrive inside
 a sealed artificial cavern, 2.5 km beneath the surface, and explore a living
 isometric metropolis of thousands of buildings, moving citizens, maglev trains,
 drones, neon signage and holograms — all rendered and simulated in your browser.
@@ -18,6 +18,17 @@ drones, neon signage and holograms — all rendered and simulated in your browse
 ---
 
 ## What you can do
+
+### Work the streets
+- **Contracts** (`J`) — courier runs, three-stop surveys and emergency calls tied
+  to whatever is going wrong in the city. Dots on the street lead to each stop;
+  walk, sprint or auto-walk there and press `E`.
+- **Credits, gear and rank** — contracts pay credits (rush bonus for speed, 25%
+  more from factions that trust you). Spend them on faster boots, a maglev pass or
+  a courier rig, and climb from DRIFTER to CITY LEGEND.
+- **Ride the maglev** — walk to one of nine halts and ride to another from TRANSIT.
+- **See-through streets** — when towers hide your citizen at street zoom, a window
+  opens around them.
 
 ### Explore a living city
 - **4 zoom levels** — cavern overview → district → street → single building,
@@ -54,7 +65,7 @@ drones, neon signage and holograms — all rendered and simulated in your browse
   frame; save vantages (`B`) and return to them from the Map panel.
 
 ### Run the city
-- **Six terminal panels** — MAP, SECTORS, TRANSIT, SYSTEMS, MESSAGES, PROFILE.
+- **Eight terminal panels** — JOBS, SETTINGS, MAP, SECTORS, TRANSIT, SYSTEMS, MESSAGES, PROFILE.
 - **City layers** — transit / power / network / atmosphere overlays.
 - **Live events** — power outages, rain, neon festivals, transit delays,
   network spikes, construction, market surges, weather shifts; they alter the
@@ -65,9 +76,7 @@ drones, neon signage and holograms — all rendered and simulated in your browse
   palette. Pull district breakers, throw festivals, open condenser rain, hold
   transit, stress the mesh or vent haze — the skyline, weather badge, faction
   standing and news wire all react.
-- **City goals** — six missions in PROFILE (visit all 9 sectors, pin 3 nodes,
-  discover 10 structural nodes, file 5 codex entries, throw a festival, save a
-  vantage) with live progress bars; completion is persisted.
+- **City goals** — ten missions in PROFILE, each worth 100 credits, with live progress bars; completion is persisted.
 - **News wire ticker** — emergent headlines drawn from factions, buildings and
   events.
 - **Factions & reputation** — six factions with standing you can shift by
@@ -98,7 +107,10 @@ drones, neon signage and holograms — all rendered and simulated in your browse
 | Drag / one finger | Pan |
 | Scroll / pinch | Zoom |
 | `Ctrl/⌘ + K` or `/` | Search palette & commands |
-| `M` `S` `T` `Y` `N` `P` | Map / Sectors / Transit / Systems / Messages / Profile |
+| `W A S D` / arrows, `Shift` | Walk / sprint |
+| `J` / `E` | Job board / do the job at the current stop |
+| `L` / `C` | Lock camera on citizen / citizen-survey mode |
+| `M` `X` `T` `Y` `N` `P` `G` | Map / Sectors / Transit / Systems / Messages / Profile / Settings |
 | `O` | City overview · `0` reset view · `+/-` zoom |
 | `F` | Photo mode · `V` structural scan · `B` save vantage |
 | `Esc` | Close search → facility → panel → selection |

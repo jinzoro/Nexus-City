@@ -15,7 +15,7 @@ const LAYERS = [
 
 export function MapPanel() {
   const city = useCityStore((s) => s.city)
-  const engine = useCityStore((s) => s.engine)
+  const jump = useCityStore((s) => s.jump)
   const camera = useCityStore((s) => s.camera)
   const overlay = useCityStore((s) => s.overlay)
   const setOverlay = useCityStore((s) => s.setOverlay)
@@ -41,7 +41,7 @@ export function MapPanel() {
           <span>ZOOM {Math.round(camera.zoom * 100)}%</span>
           <span className="panel-footer__sep">//</span>
           <span style={{ color: district.color }}>{district.name}</span>
-          <button className="panel-footer__action" onClick={() => engine?.overview()}>
+          <button className="panel-footer__action" onClick={() => jump((e) => e.overview())}>
             <Icon name="overview" size={12} /> OVERVIEW
           </button>
         </>
@@ -49,7 +49,7 @@ export function MapPanel() {
     >
       <div className="map-panel">
         <div className="map-panel__map">
-          <Minimap size={360} detailed />
+          <Minimap size={480} detailed />
           <div className="map-panel__frame" aria-hidden="true">
             <span>N</span>
             <span>CAVERN 07</span>
@@ -83,7 +83,7 @@ export function MapPanel() {
           <SectionLabel>DISTRICT INDEX</SectionLabel>
           <div className="district-index">
             {city.districts.map((d) => (
-              <button key={d.id} className="district-index__row" onClick={() => engine?.focusDistrict(d.id, 0.92)}>
+              <button key={d.id} className="district-index__row" onClick={() => jump((e) => e.focusDistrict(d.id, 0.92))}>
                 <span className="district-index__swatch" style={{ background: d.color, boxShadow: `0 0 6px ${d.color}` }} />
                 <span className="district-index__code">{d.code}</span>
                 <span className="district-index__name">{d.name}</span>
@@ -124,7 +124,7 @@ export function MapPanel() {
                 const bookmarkDistrict = getDistrict(bookmark.district)
                 return (
                   <div key={bookmark.id} className="vantage-row">
-                    <button className="vantage-row__go" onClick={() => engine?.focusCell(bookmark.x, bookmark.y, bookmark.zoom)}>
+                    <button className="vantage-row__go" onClick={() => jump((e) => e.focusCell(bookmark.x, bookmark.y, bookmark.zoom))}>
                       <span className="vantage-row__swatch" style={{ background: bookmarkDistrict.color }} />
                       <span className="vantage-row__name">{bookmark.name}</span>
                       <span className="vantage-row__meta">{Math.round(bookmark.zoom * 100)}%</span>

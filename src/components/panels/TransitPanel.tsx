@@ -1,16 +1,28 @@
 import { useEffect, useState } from 'react'
 import { useCityStore } from '../../state/useCityStore'
+import { getDistrict } from '../../data/city'
+import { RIDE_FARE } from '../../data/contracts'
 import { formatPercent, SectionLabel } from '../ui'
 import { Icon } from '../Icons'
 import { PanelShell } from './PanelShell'
 
+/** How close to the street spot under a halt counts as being there. */
+const HALT_REACH = 4
+
 export function TransitPanel() {
   const city = useCityStore((s) => s.city)
-  const engine = useCityStore((s) => s.engine)
+  const jump = useCityStore((s) => s.jump)
   const events = useCityStore((s) => s.events)
   const overlay = useCityStore((s) => s.overlay)
   const setOverlay = useCityStore((s) => s.setOverlay)
-  const [tick, setTick] = useState(0)
+  const stats = useCityStore((s) => s.stats)
+  const upgrades = useCityStore((s) => s.upgrades)
+  const credits = useCityStore((s) => s.credits)
+  const engine = useCityStore((s) => s.engine)
+  const rideTo = useCityStore((s) => s.rideTo)
+  const playerX = useCityStore((s) => s.player.x)
+  const playerY = useCityStore((s) => s.player.y)
+  const [, setTick] = useState(0)
 
   useEffect(() => {
     const timer = window.setInterval(() => setTick((t) => t + 1), 1000)
@@ -19,6 +31,14 @@ export function TransitPanel() {
 
   if (!city) return null
   const delayed = events.some((e) => e.type === 'transit')
+  const fare = upgrades.includes('pass') ? 0 : RIDE_FARE
+  const halts = city.stations.map((station) => {
+    const street = engine?.stationStreet(station) ?? null
+    return { station, street, distance: street ? Math.hypot(street.x - playerX, street.y - playerY) : Infinity }
+  })
+  const nearest = halts.reduce((best, halt) => (halt.distance < best.distance ? halt : best), halts[0])
+  const atHalt = nearest.distance <= HALT_REACH ? nearest : null
+  const boarding = city.trains.filter((t) => t.stopped).length
   const trainsByLine = new Map<string, typeof city.trains>()
   for (const train of city.trains) {
     const list = trainsByLine.get(train.lineId) ?? []
@@ -47,25 +67,64 @@ export function TransitPanel() {
     >
       <div className="transit-summary">
         <div className="transit-summary__block">
-          <span>NETWORK LOAD</span>
-          <strong>82.4%</strong>
-          <div className="transit-summary__bar"><i style={{ width: '82.4%' }} /></div>
+          <span>STREET TRAFFIC</span>
+          <strong>{formatPercent(stats.traffic)}</strong>
+          <div className="transit-summary__bar"><i style={{ width: `${stats.traffic}%` }} /></div>
         </div>
         <div className="transit-summary__block">
           <span>ON-TIME RATE</span>
-          <strong style={{ color: delayed ? '#ffb347' : '#63ff9b' }}>{delayed ? '71.2%' : '97.8%'}</strong>
-          <div className="transit-summary__bar"><i style={{ width: delayed ? '71.2%' : '97.8%', background: delayed ? '#ffb347' : '#63ff9b' }} /></div>
+          <strong style={{ color: delayed ? '#ffb347' : '#63ff9b' }}>{formatPercent(stats.transit)}</strong>
+          <div className="transit-summary__bar"><i style={{ width: `${stats.transit}%`, background: delayed ? '#ffb347' : '#63ff9b' }} /></div>
         </div>
         <div className="transit-summary__block">
-          <span>ACTIVE CARS</span>
-          <strong>{city.trains.reduce((sum, t) => sum + t.cars, 0)}</strong>
-          <div className="transit-summary__bar"><i style={{ width: '64%' }} /></div>
+          <span>TRAINS BOARDING</span>
+          <strong>{boarding} / {city.trains.length}</strong>
+          <div className="transit-summary__bar"><i style={{ width: `${(boarding / city.trains.length) * 100}%` }} /></div>
         </div>
         <div className="transit-summary__block">
-          <span>STATIONS</span>
-          <strong>148</strong>
-          <div className="transit-summary__bar"><i style={{ width: '88%' }} /></div>
+          <span>YOUR FARE</span>
+          <strong>{fare ? `${fare} CR` : 'FREE'}</strong>
+          <div className="transit-summary__bar"><i style={{ width: `${fare ? Math.min(100, (credits / fare) * 100) : 100}%` }} /></div>
         </div>
+      </div>
+
+      <SectionLabel>RIDE THE MAGLEV</SectionLabel>
+      <p className="settings-note">
+        {delayed
+          ? 'Trains are on hold. Rides resume when the delay clears.'
+          : atHalt
+            ? `You are at ${atHalt.station.name.split(' // ')[0]}. Pick a destination.`
+            : `Walk to any halt to board. The nearest is ${nearest.station.name.split(' // ')[0]}, ${Math.round(nearest.distance)} cells away.`}
+      </p>
+      <div className="halt-grid">
+        {halts.map(({ station, street, distance }) => {
+          const here = atHalt?.station.id === station.id
+          return (
+            <div key={station.id} className={`halt-row ${here ? 'halt-row--here' : ''}`}>
+              <i style={{ background: station.color }} />
+              <span>
+                <strong>{station.name.split(' // ')[0]}</strong>
+                <small>{getDistrict(station.district).name}</small>
+              </span>
+              {here ? (
+                <em>YOU ARE HERE</em>
+              ) : atHalt ? (
+                <button className="mini-btn mini-btn--primary" disabled={delayed || credits < fare} onClick={() => rideTo(station.id)}>RIDE</button>
+              ) : (
+                <button
+                  className="mini-btn"
+                  disabled={!street}
+                  onClick={() => {
+                    jump((e) => street && e.walkPlayerTo(street.x, street.y))
+                    useCityStore.getState().setPlayerFollow(true)
+                  }}
+                >
+                  WALK {Math.round(distance)}
+                </button>
+              )}
+            </div>
+          )
+        })}
       </div>
 
       <SectionLabel>ACTIVE LINES</SectionLabel>
@@ -78,7 +137,7 @@ export function TransitPanel() {
             <div key={rail.id} className="line-row">
               <div className="line-row__id" style={{ borderColor: `${rail.color}66` }}>
                 <span style={{ background: rail.color, boxShadow: `0 0 8px ${rail.color}` }} />
-                <strong>{rail.name.split(' / ')[0]}</strong>
+                <strong>{rail.name.split(' / ').pop()}</strong>
                 <small>{rail.kind.toUpperCase()}</small>
               </div>
               <div className="line-row__track">
@@ -101,7 +160,7 @@ export function TransitPanel() {
                 </div>
                 <div className="line-row__labels">
                   <span>{rail.from}</span>
-                  <span>{formatPercent(78 + Math.sin(tick * 0.4 + rail.from) * 12)} LOAD</span>
+                  <span>{trains.length} TRAINS · {trains.filter((t) => t.stopped).length} BOARDING</span>
                   <span>{rail.to}</span>
                 </div>
               </div>
@@ -111,7 +170,7 @@ export function TransitPanel() {
                 </span>
                 <button
                   className="mini-btn"
-                  onClick={() => engine?.focusCell(mid, midY, 0.72)}
+                  onClick={() => jump((e) => e.focusCell(mid, midY, 0.72))}
                   title="Focus line"
                 >
                   <Icon name="locate" size={11} /> FOCUS

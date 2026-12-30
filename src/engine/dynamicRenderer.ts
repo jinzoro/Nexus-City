@@ -1,4 +1,4 @@
-import type { Aircraft, Building, CityData, Drone, Emitter, Train, Vehicle } from '../types'
+import type { Aircraft, Building, CityData, CityEvent, Drone, Emitter, Train, Vehicle } from '../types'
 import { TILE_H, TILE_W, getDistrict } from '../data/city'
 import { drawPixelText, measurePixelText } from './pixelFont'
 import { pedFacing, pedMeta, pedSprite, type PedScale } from './spriteFactory'
@@ -7,6 +7,7 @@ import {
   type View,
   clamp,
   getBuildingBounds,
+  hasEvent,
   hash2,
   line,
   pRaw,
@@ -273,7 +274,7 @@ export function drawPedestrians(ctx: CanvasRenderingContext2D, view: View) {
   if (zoom < 0.4) return
   const time = view.time
   const scale: PedScale = zoom > 1.15 ? 2 : 1
-  const raining = view.event?.type === 'rain'
+  const raining = hasEvent(view, 'rain')
   for (const n of view.city.pedestrians) {
     const p = project(view, n.x, n.y, 0.5)
     if (!visiblePoint(view, p, 14)) continue
@@ -767,7 +768,7 @@ function rr(i: number, r: number) {
 
 export function drawWeather(ctx: CanvasRenderingContext2D, view: View) {
   const { width, height, time } = view
-  const rain = view.weather === 'rain' || view.event?.type === 'rain'
+  const rain = view.weather === 'rain' || hasEvent(view, 'rain')
   const count = rain ? 170 : 54
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
@@ -783,8 +784,9 @@ export function drawWeather(ctx: CanvasRenderingContext2D, view: View) {
     ctx.lineTo(x - len * 0.35, y + len)
     ctx.stroke()
   }
-  if (view.weather === 'festival' || view.event?.type === 'festival') {
-    const district = view.event?.district ? getDistrict(view.event.district) : getDistrict(view.district)
+  if (view.weather === 'festival' || hasEvent(view, 'festival')) {
+    const festival = view.events.find((e) => e.type === 'festival')
+    const district = getDistrict(festival?.district ?? view.district)
     if (district) {
       const p = project(view, district.center.x, district.center.y)
       for (let i = 0; i < 60; i++) {
@@ -1013,8 +1015,10 @@ export function drawEntitySelection(ctx: CanvasRenderingContext2D, view: View, e
 
 /** Event consequences rendered above the cached city layers. */
 export function drawEventAtmosphere(ctx: CanvasRenderingContext2D, view: View) {
-  const event = view.event
-  if (!event) return
+  for (const event of view.events) drawEvent(ctx, view, event)
+}
+
+function drawEvent(ctx: CanvasRenderingContext2D, view: View, event: CityEvent) {
   const time = view.time
   const district = event.district ? getDistrict(event.district) : null
   const center = district ? project(view, district.center.x, district.center.y, 24) : [view.width / 2, view.height / 2]
@@ -1317,7 +1321,7 @@ export function drawDayNight(ctx: CanvasRenderingContext2D, view: View) {
 /* ------------------------------------------------------------------ */
 
 function weatherAtmosphere(view: View) {
-  if (view.weather === 'festival' || view.event?.type === 'festival') return 1.6
+  if (view.weather === 'festival' || hasEvent(view, 'festival')) return 1.6
   if (view.weather === 'haze') return 0.55
   return 1
 }
@@ -1335,7 +1339,7 @@ export function drawDistrictAtmosphere(ctx: CanvasRenderingContext2D, view: View
     ctx.fillStyle = '#9fbf8f'
     ctx.fillRect(0, 0, width, height)
     ctx.restore()
-  } else if (view.weather === 'rain' || view.event?.type === 'rain') {
+  } else if (view.weather === 'rain' || hasEvent(view, 'rain')) {
     ctx.save()
     ctx.globalCompositeOperation = 'multiply'
     ctx.globalAlpha = 0.06

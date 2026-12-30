@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { getDistrict } from '../data/city'
 import { useCityStore } from '../state/useCityStore'
 import { Icon } from './Icons'
@@ -16,8 +17,17 @@ export function EntityCard() {
   const setFollowingEntity = useCityStore((s) => s.setFollowingEntity)
   const toggleScanMode = useCityStore((s) => s.toggleScanMode)
 
+  // Trains and people keep moving; so should their readout.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!entity) return
+    const timer = window.setInterval(() => setTick((t) => t + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [entity])
+
   if (!entity) return null
-  const district = getDistrict(entity.district)
+  const live = engine?.describeEntity(entity.kind, entity.id) ?? entity
+  const district = getDistrict(live.district)
 
   const toggleFollow = () => {
     const next = !following
@@ -38,7 +48,7 @@ export function EntityCard() {
       </div>
 
       <h3 className="entity-card__title">{entity.label}</h3>
-      <p className="entity-card__detail">{entity.detail}</p>
+      <p className="entity-card__detail">{live.detail}</p>
 
       <div className="entity-card__meta">
         <span><em>DISTRICT</em>{district.name}</span>

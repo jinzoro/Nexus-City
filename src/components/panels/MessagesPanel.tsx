@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { CityEvent, DistrictId, FactionId } from '../../types'
 import { getDistrict } from '../../data/city'
+import { CIVIC_REACTIONS } from '../../data/events'
+import { getFaction } from '../../data/world'
 import { useCityStore } from '../../state/useCityStore'
 import { severityColor, SectionLabel } from '../ui'
 import { Icon } from '../Icons'
@@ -109,9 +111,18 @@ export function MessagesPanel() {
   const adjustRep = useCityStore((s) => s.adjustRep)
   const factionRep = useCityStore((s) => s.factionRep)
   const pushToast = useCityStore((s) => s.pushToast)
+  const cooldowns = useCityStore((s) => s.cooldowns)
+  const startCooldown = useCityStore((s) => s.startCooldown)
   const districtNow = useCityStore((s) => s.camera.district)
   const [message, setMessage] = useState('')
   const [confirming, setConfirming] = useState<CityEvent['type'] | null>(null)
+
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((t) => t + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const secondsLeft = (key: string) => Math.max(0, Math.ceil(((cooldowns[key] ?? 0) - Date.now()) / 1000))
 
   const send = () => {
     transmit(message)
@@ -188,10 +199,14 @@ export function MessagesPanel() {
           <div className="civic-actions">
             {CIVIC_ACTIONS.map((action) => {
               const armed = confirming === action.type
+              const wait = secondsLeft(`civic:${action.type}`)
+              const reactions = Object.entries(CIVIC_REACTIONS[action.type] ?? {})
               return (
                 <button
                   key={action.type}
                   className={`civic-action ${armed ? 'civic-action--armed' : ''}`}
+                  disabled={wait > 0}
+                  title={action.detail}
                   style={{ '--dispatch-color': action.color } as CSSProperties}
                   onMouseLeave={() => setConfirming((c) => (c === action.type ? null : c))}
                   onClick={() => {
@@ -206,14 +221,21 @@ export function MessagesPanel() {
                   <span className="civic-action__text">
                     <strong>{action.label}</strong>
                     <small>{action.districtPick ? `TARGET ${getDistrict(districtNow).name.toUpperCase()}` : 'CITY-WIDE'}</small>
+                    <small className="civic-action__rep">
+                      {reactions.map(([id, delta]) => (
+                        <b key={id} className={delta > 0 ? 'rep-up' : 'rep-down'}>
+                          {getFaction(id as FactionId).code} {delta > 0 ? `+${delta}` : `−${-delta}`}
+                        </b>
+                      ))}
+                    </small>
                   </span>
-                  <em>{armed ? 'CONFIRM?' : 'PUSH'}</em>
+                  <em>{wait > 0 ? `${wait}s` : armed ? 'CONFIRM?' : 'PUSH'}</em>
                 </button>
               )
             })}
           </div>
           <p className="civic-actions__note">
-            Direct civic action. Effects are visible on the skyline and the wire — and the factions will notice who pushed the button.
+            Direct civic action. Effects show on the skyline and the wire, and the factions notice who pushed the button.
           </p>
 
           <DirectsSection />
@@ -225,7 +247,9 @@ export function MessagesPanel() {
                 key={dispatch.faction}
                 className="dispatch-btn"
                 style={{ '--dispatch-color': dispatch.color } as CSSProperties}
+                disabled={secondsLeft(`dispatch:${dispatch.faction}`) > 0}
                 onClick={() => {
+                  startCooldown(`dispatch:${dispatch.faction}`, 300)
                   transmit(dispatch.message)
                   adjustRep(dispatch.faction, dispatch.rep)
                   pushToast({
@@ -238,7 +262,7 @@ export function MessagesPanel() {
                 <span className="dispatch-btn__code">{dispatch.code}</span>
                 <span className="dispatch-btn__label">
                   <strong>{dispatch.label}</strong>
-                  <small>Send via the civic relay</small>
+                  <small>{secondsLeft(`dispatch:${dispatch.faction}`) > 0 ? `Awaiting a reply — ${secondsLeft(`dispatch:${dispatch.faction}`)}s` : `Standing +${dispatch.rep}`}</small>
                 </span>
                 <span className="dispatch-btn__rep">{Math.round(factionRep[dispatch.faction] ?? 50)} →</span>
               </button>

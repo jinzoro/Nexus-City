@@ -5,16 +5,10 @@ const OVERLAYS = ['none', 'transit', 'power', 'network', 'atmosphere'] as const
 
 export function SideControls() {
   const engine = useCityStore((s) => s.engine)
-  const camera = useCityStore((s) => s.camera)
   const overlay = useCityStore((s) => s.overlay)
   const setOverlay = useCityStore((s) => s.setOverlay)
-  const setSearchOpen = useCityStore((s) => s.setSearchOpen)
   const playerFollow = useCityStore((s) => s.playerFollow)
   const locatePlayer = useCityStore((s) => s.locatePlayer)
-  const photoMode = useCityStore((s) => s.photoMode)
-  const scanMode = useCityStore((s) => s.scanMode)
-  const togglePhotoMode = useCityStore((s) => s.togglePhotoMode)
-  const toggleScanMode = useCityStore((s) => s.toggleScanMode)
   const setHelpOpen = useCityStore((s) => s.setHelpOpen)
   const helpOpen = useCityStore((s) => s.helpOpen)
 
@@ -59,27 +53,6 @@ export function SideControls() {
         </button>
       </div>
       <div className="side-controls__group">
-        <button className="side-btn" onClick={() => setSearchOpen(true)} title="Search [Ctrl+K]" aria-label="Open city search">
-          <Icon name="search" size={16} />
-        </button>
-        <button
-          className={`side-btn ${scanMode ? 'side-btn--active' : ''}`}
-          onClick={toggleScanMode}
-          title="Structural scan [V]"
-          aria-label="Toggle structural scan"
-          aria-pressed={scanMode}
-        >
-          <Icon name="scan" size={16} />
-        </button>
-        <button
-          className={`side-btn ${photoMode ? 'side-btn--active' : ''}`}
-          onClick={togglePhotoMode}
-          title="Photo mode [F]"
-          aria-label="Toggle photo mode"
-          aria-pressed={photoMode}
-        >
-          <Icon name="target" size={16} />
-        </button>
         <button
           className={`side-btn ${helpOpen ? 'side-btn--active' : ''}`}
           onClick={() => setHelpOpen(!helpOpen)}
@@ -88,10 +61,6 @@ export function SideControls() {
         >
           <Icon name="info" size={16} />
         </button>
-      </div>
-      <div className="side-controls__zoom">
-        <span>{Math.round(camera.zoom * 100)}</span>
-        <small>ZOOM</small>
       </div>
     </div>
   )
