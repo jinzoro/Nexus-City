@@ -41,28 +41,9 @@ export interface PresenceEntry {
   statusText?: string
   /** Soft DM policy mirrored so peers can respect it. */
   dmPolicy?: DmPolicy
-  /** Where they stand in the town, in cells. */
-  x?: number
-  y?: number
-}
-
-/** Delivery state of a message you wrote; absent once the server has it. */
-export type Delivery = 'sending' | 'failed'
-
-/** One private conversation in the inbox. */
-export interface Conversation {
-  userId: string
-  handle: string
-  preview: string
-  at: number
-  unread: number
 }
 
 export interface BuildingChannelMessage {
-  /** Database id; absent until the server has accepted the message. */
-  id?: number
-  localId?: string
-  delivery?: Delivery
   userId: string
   handle: string
   body: string
@@ -72,9 +53,6 @@ export interface BuildingChannelMessage {
 }
 
 export interface DirectThreadMessage {
-  id?: number
-  localId?: string
-  delivery?: Delivery
   userId: string
   handle: string
   body: string

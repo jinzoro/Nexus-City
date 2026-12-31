@@ -1,37 +1,21 @@
-# NEXUS
+# NEXUS // UNDERGROUND MEGAPOLIS
 
-A tiny pixel city for chatting. Pick a name, walk around, meet people and talk.
+A full-screen, real-time **pixel-art cyberpunk city** where the city itself is the
+interface. You arrive inside
+a sealed artificial cavern, 2.5 km beneath the surface, and explore a living
+isometric metropolis of thousands of buildings, moving citizens, maglev trains,
+drones, neon signage and holograms — all rendered and simulated in your browser.
 
-- **One map, always visible.** Seven open places, and each one is a chat room.
-- **Click a place** to walk there and join its chat. **Click a person** to message them,
-  walk over, add them as a friend or mute them.
-- **Chat is always on screen**: the room, private messages, and who is online.
-- On a phone the map sits above the chat. WASD / arrow keys walk, Enter starts typing.
-
-## Set up chat (Supabase)
-
-1. Run `supabase/schema.sql`, `schema.v2.sql`, then `schema.v3.sql` in the SQL editor.
-   v3 matters: without it people can send messages under someone else's name.
-2. Turn on **Authentication → Sign In / Providers → Allow anonymous sign-ins** so people
-   can join with just a name. While it is off, visitors are asked to create an account.
-3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
-
-Without those variables the app runs in practice mode with bots.
-
-## Code
-
-- `src/plaza/`: the town. `rooms.ts` is the map, `world.ts` who is where, `scene.ts`
-  the drawing, `Town` / `ChatPanel` / `Dialogs` / `Welcome` the interface.
-- `src/social/`: accounts, presence and messages, shared with the big city.
-- `src/App.tsx` and the rest: the original **big city**, loaded only from
-  **You → Explore the big city** or from an old `#node=` / `#cell=` link.
-
-Broadcasts only say "something new"; message text is always read from the database, so
-row-level security decides who can see it.
+- **Stack:** React 19 + TypeScript + Vite + Zustand
+- **Renderer:** hand-written Canvas 2D isometric engine (no PixiJS / no WebGL)
+- **Backend:** none — the whole city is generated and simulated client-side
+- **Determinism:** seeded procedural generation; the seed is a **code constant**
+  (`CITY_SEED_DEFAULT = 720412` in `src/data/city.ts`) — change it in source and
+  redeploy. There is no in-app picker by owner decision.
+- **Verified:** desktop, day/night, civic actions, goals, stations, 390 px and
+  320 px layouts, production build
 
 ---
-
-# The big city (optional extra)
 
 ## What you can do
 

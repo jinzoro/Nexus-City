@@ -7,10 +7,8 @@ import { create } from 'zustand'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { socialEnabled, supabase } from './client'
 import { passwordError } from './password'
-import { DEMO_PEOPLE, demoReply, demoWelcome } from './demo'
 import type {
   BuildingChannelMessage,
-  Conversation,
   DirectThreadMessage,
   DmPolicy,
   PresenceEntry,
@@ -22,9 +20,6 @@ const PENDING_HANDLE_KEY = 'nexus.pendingHandle'
 const FRIENDS_KEY = 'nexus.friends'
 const DM_SEEN_KEY = 'nexus.dmSeen'
 const AUTO_LOCK_KEY = 'nexus.autoLock'
-const HANDLES_KEY = 'nexus.handles'
-const MUTED_KEY = 'nexus.muted'
-const DEMO_KEY = 'nexus.demo'
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -128,24 +123,6 @@ interface SocialState {
   dmUnread: Record<string, number>
   /** Live "…is typing" signal for the open thread. */
   dmTyping: { userId: string; handle: string; until: number } | null
-  /** Every private conversation, newest first. */
-  conversations: Conversation[]
-  /** Rooms with a new message since you were last in them. */
-  roomActivity: Record<string, boolean>
-  /** True when there is no backend and the town runs on local residents. */
-  demo: boolean
-  /** True until the saved session (if any) has been checked. */
-  booting: boolean
-  /** True for a name-only account that has no email attached. */
-  quickAccount: boolean
-  /** userId -> handle of people whose messages are hidden on this device. */
-  muted: Record<string, string>
-  toggleMute: (userId: string, handle: string) => void
-
-  /** Join with only a name. Resolves to false when this server needs an account. */
-  quickJoin: (name: string) => Promise<boolean>
-  /** Tell everyone where you are walking to. */
-  sendMove: (x: number, y: number) => void
 
   /** Minutes of inactivity before the session locks; 0 disables auto-lock. */
   sessionAutoLock: number
@@ -197,12 +174,11 @@ interface SocialState {
 
   enterBuilding: (buildingId: string, buildingName: string) => Promise<void>
   leaveBuilding: () => Promise<void>
-  /** `retry` re-sends a failed message instead of adding a new one. */
-  sendToChannel: (content: string, retry?: string) => Promise<void>
+  sendToChannel: (content: string) => Promise<void>
 
   openDirect: (userId: string, handle: string) => Promise<void>
   closeDirect: () => void
-  sendDirect: (content: string, retry?: string) => Promise<void>
+  sendDirect: (content: string) => Promise<void>
 }
 
 /** Map a Supabase `profiles` row (snake_case) onto the domain profile. */
@@ -230,138 +206,11 @@ function rowToProfile(row: Record<string, unknown>): SocialProfile {
 let booted = false
 let authListenerBound = false
 let presenceCh: RealtimeChannel | null = null
+let buildingCh: RealtimeChannel | null = null
 let dmCh: RealtimeChannel | null = null
 let presenceKey = `nx-${Math.random().toString(36).slice(2, 10)}`
 let cachedSessionUserId: string | null = null
 let lastTypingSent = 0
-let inboxCh: RealtimeChannel | null = null
-let spot: { x: number; y: number } | null = null
-let spotTimer = 0
-let localSerial = 0
-const demoLog = new Map<string, BuildingChannelMessage[]>()
-const demoThreads = new Map<string, DirectThreadMessage[]>()
-
-/** Subscribe to other people's movement; returns an unsubscribe. */
-type MoveListener = (userId: string, x: number, y: number) => void
-const moveListeners = new Set<MoveListener>()
-export function onMove(listener: MoveListener) {
-  moveListeners.add(listener)
-  return () => {
-    moveListeners.delete(listener)
-  }
-}
-
-const cleanHandle = (name: string) => name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)
-
-function rememberHandle(userId: string, handle: string) {
-  const known = readJson<Record<string, string>>(HANDLES_KEY, {})
-  if (known[userId] === handle) return
-  writeJson(HANDLES_KEY, { ...known, [userId]: handle })
-}
-
-/** Run `job` now, or once more after the current run if one is in flight. */
-function coalesce(job: () => Promise<void>) {
-  let running = false
-  let again = false
-  return async function run(): Promise<void> {
-    if (running) {
-      again = true
-      return
-    }
-    running = true
-    try {
-      do {
-        again = false
-        await job()
-      } while (again)
-    } catch {
-      /* offline: the next ping or poll tries again */
-    } finally {
-      running = false
-    }
-  }
-}
-
-/**
- * Broadcasts are only a "something new" bell. The text always comes from the
- * database, where row-level security decides who may read it: a broadcast
- * channel is open to anyone who can guess its name.
- */
-const pullRoom = coalesce(async () => {
-  const { channelBuildingId: room, status, demo } = useSocialStore.getState()
-  if (!room || status !== 'online' || demo) return
-  const client = await supabase()
-  const { data } = await client
-    .from('building_messages')
-    .select('id, user_id, handle, body, visor, content, created_at')
-    .eq('building_id', room)
-    .order('id', { ascending: false })
-    .limit(60)
-  if (!data) return
-  const rows: BuildingChannelMessage[] = data
-    .map((r) => ({
-      id: r.id as number,
-      userId: r.user_id as string,
-      handle: r.handle as string,
-      body: r.body as string,
-      visor: r.visor as string,
-      content: r.content as string,
-      at: Date.parse(r.created_at as string),
-    }))
-    .reverse()
-  useSocialStore.setState((s) =>
-    s.channelBuildingId === room
-      ? { channelMessages: [...rows, ...s.channelMessages.filter((m) => m.delivery)] }
-      : {},
-  )
-})
-
-const pullThread = coalesce(async () => {
-  const { dmWith, profile, status, demo } = useSocialStore.getState()
-  if (!dmWith || !profile || status !== 'online' || demo) return
-  const peer = dmWith.userId
-  const client = await supabase()
-  const { data } = await client
-    .from('direct_messages')
-    .select('id, sender_id, sender_handle, sender_body, content, created_at')
-    .or(
-      `and(sender_id.eq.${profile.id},recipient_id.eq.${peer}),and(sender_id.eq.${peer},recipient_id.eq.${profile.id})`,
-    )
-    .order('id', { ascending: false })
-    .limit(80)
-  if (!data) return
-  const rows: DirectThreadMessage[] = data
-    .map((r) => ({
-      id: r.id as number,
-      userId: r.sender_id as string,
-      handle: r.sender_handle as string,
-      body: r.sender_body as string,
-      content: r.content as string,
-      at: Date.parse(r.created_at as string),
-    }))
-    .reverse()
-  const state = useSocialStore.getState()
-  if (state.dmWith?.userId !== peer) return
-  useSocialStore.setState({ dmThread: [...rows, ...state.dmThread.filter((m) => m.delivery)], dmTyping: null })
-  state.markThreadRead(peer)
-})
-
-/** Bells can be missed while asleep or reconnecting, so also look now and then. */
-function startPolling() {
-  const tick = () => {
-    if (document.hidden) return
-    void pullRoom()
-    void useSocialStore.getState().refreshUnread()
-  }
-  window.setInterval(tick, 20_000)
-  document.addEventListener('visibilitychange', tick)
-}
-if (socialEnabled) startPolling()
-
-/** Friendly wording for the errors people actually run into. */
-function sendError(error: { message: string } | null) {
-  return /throttled/i.test(error?.message ?? '') ? 'Slow down a little, then try again.' : 'Message not sent. Tap it to try again.'
-}
 
 function mePresenceMeta(get: () => SocialState) {
   const p = get().profile
@@ -378,7 +227,6 @@ function mePresenceMeta(get: () => SocialState) {
     buildingId: get().channelBuildingId,
     buildingName: get().channelBuildingName,
     district: null as string | null,
-    ...(spot ?? {}),
   }
 }
 
@@ -395,21 +243,14 @@ function pushPresence(get: () => SocialState, set: (patch: Partial<SocialState>)
 
 /** Tear down every live channel and return the store to a signed-out shape. */
 function resetSessionState(set: (patch: Partial<SocialState>) => void) {
+  closeBuildingChannel()
   closeDirectChannel()
   if (presenceCh) {
     void presenceCh.unsubscribe()
     presenceCh = null
   }
-  if (inboxCh) {
-    void inboxCh.unsubscribe()
-    inboxCh = null
-  }
-  booted = false
   cachedSessionUserId = null
   set({
-    conversations: [],
-    roomActivity: {},
-    quickAccount: false,
     profile: null,
     presence: [],
     channelMessages: [],
@@ -440,6 +281,13 @@ function pullPresence(set: (patch: Partial<SocialState>) => void) {
   const seen = new Set<string>()
   const list = rows.filter((m) => (seen.has(m.userId) ? false : (seen.add(m.userId), true)))
   set({ presence: list })
+}
+
+function closeBuildingChannel() {
+  if (buildingCh) {
+    void buildingCh.unsubscribe()
+    buildingCh = null
+  }
 }
 
 function closeDirectChannel() {
@@ -475,72 +323,8 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
   dmThread: [],
   dmUnread: {},
   dmTyping: null,
-  conversations: [],
-  roomActivity: {},
-  demo: false,
-  booting: socialEnabled,
-  quickAccount: false,
-  muted: readJson<Record<string, string>>(MUTED_KEY, {}),
-  toggleMute: (userId, handle) => {
-    const muted = { ...get().muted }
-    if (muted[userId]) delete muted[userId]
-    else muted[userId] = handle
-    set({ muted })
-    writeJson(MUTED_KEY, muted)
-  },
 
-  quickJoin: async (name) => {
-    const handle = cleanHandle(name)
-    if (handle.length < 3) {
-      set({ authError: 'Your name needs at least 3 letters or numbers.' })
-      return true
-    }
-    if (!socialEnabled) {
-      const profile: SocialProfile = {
-        id: 'me', handle, body: '#22e6ff', visor: '#ff3dd8', built: 0,
-        bio: '', statusText: '', visibility: 'online', dmPolicy: 'all',
-        ...readJson<Partial<SocialProfile>>(DEMO_KEY, {}),
-      }
-      profile.handle = handle
-      writeJson(DEMO_KEY, profile)
-      set({ profile, status: 'online', demo: true, authError: null, presence: DEMO_PEOPLE })
-      return true
-    }
-    set({ authError: null, status: 'linking' })
-    try {
-      const client = await supabase()
-      try {
-        localStorage.setItem(PENDING_HANDLE_KEY, handle)
-      } catch {
-        /* storage unavailable */
-      }
-      const { error } = await client.auth.signInAnonymously({ options: { data: { handle } } })
-      if (error) {
-        const off = error.code === 'anonymous_provider_disabled' || /anonymous/i.test(error.message)
-        set({ status: 'anonymous', authError: off ? null : error.message })
-        return !off
-      }
-      // The auth listener may already be loading this session.
-      booted = false
-      await get().init()
-    } catch {
-      set({ status: 'anonymous', authError: 'Could not reach the server. Check your connection and try again.' })
-    }
-    return true
-  },
-
-  sendMove: (x, y) => {
-    spot = { x, y }
-    const { profile, demo } = get()
-    if (demo || !profile || !presenceCh || profile.visibility === 'ghost') return
-    void presenceCh.send({ type: 'broadcast', event: 'move', payload: { userId: profile.id, x, y } })
-    // Presence carries the resting place for people who join later.
-    window.clearTimeout(spotTimer)
-    spotTimer = window.setTimeout(() => pushPresence(get, set), 1200)
-  },
-
-  // A chat window should not lock itself unless someone asks it to.
-  sessionAutoLock: readNumber(AUTO_LOCK_KEY, 0),
+  sessionAutoLock: readNumber(AUTO_LOCK_KEY, 30),
   sessionLocked: false,
   sessionSince: null,
   lastActiveAt: Date.now(),
@@ -580,49 +364,34 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
   isFriend: (userId) => Boolean(get().friends[userId]),
 
   refreshUnread: async () => {
-    const { profile, status, demo } = get()
-    if (!socialEnabled || demo || status !== 'online' || !profile) return
+    const { profile, status } = get()
+    if (!socialEnabled || status !== 'online' || !profile) return
     const client = await supabase()
     const { data } = await client
       .from('direct_messages')
-      .select('sender_id, sender_handle, recipient_id, content, created_at')
+      .select('sender_id, recipient_id, created_at')
       .or(`sender_id.eq.${profile.id},recipient_id.eq.${profile.id}`)
-      .order('id', { ascending: false })
+      .order('created_at', { ascending: false })
       .limit(200)
-    if (!data || get().profile?.id !== profile.id) return
+    if (!data) return
     const seen = readJson<Record<string, number>>(DM_SEEN_KEY, {})
-    const names = readJson<Record<string, string>>(HANDLES_KEY, {})
-    const threads = new Map<string, Conversation>()
-    const open = get().dmWith?.userId
+    const counts: Record<string, number> = {}
     for (const row of data) {
-      const mine = row.sender_id === profile.id
-      const peer = (mine ? row.recipient_id : row.sender_id) as string
+      const sender = row.sender_id as string
+      const recipient = row.recipient_id as string
+      if (sender === profile.id || recipient !== profile.id) continue
       const at = Date.parse(row.created_at as string)
-      const thread = threads.get(peer) ?? {
-        userId: peer,
-        handle: names[peer] ?? 'Someone',
-        preview: `${mine ? 'You: ' : ''}${row.content as string}`,
-        at,
-        unread: 0,
-      }
-      if (!mine) {
-        if (thread.handle === 'Someone') thread.handle = row.sender_handle as string
-        if (at > (seen[peer] ?? 0) && peer !== open && !get().muted[peer]) thread.unread += 1
-      }
-      threads.set(peer, thread)
+      if (at <= (seen[sender] ?? 0)) continue
+      counts[sender] = (counts[sender] ?? 0) + 1
     }
-    const conversations = [...threads.values()]
-    set({ conversations, dmUnread: Object.fromEntries(conversations.map((c) => [c.userId, c.unread])) })
+    set({ dmUnread: counts })
   },
 
   markThreadRead: (userId) => {
     const seen = readJson<Record<string, number>>(DM_SEEN_KEY, {})
     seen[userId] = Date.now()
     writeJson(DM_SEEN_KEY, seen)
-    set((s) => ({
-      dmUnread: { ...s.dmUnread, [userId]: 0 },
-      conversations: s.conversations.map((c) => (c.userId === userId ? { ...c, unread: 0 } : c)),
-    }))
+    set((s) => ({ dmUnread: { ...s.dmUnread, [userId]: 0 } }))
   },
 
   sendTyping: () => {
@@ -643,7 +412,6 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     if (!socialEnabled) return
     if (booted) return
     booted = true
-    try {
 
     // Expired / invalid email-confirmation links land back here with the error
     // in the URL hash. Read it before supabase-js consumes the hash.
@@ -671,7 +439,27 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     if (!authListenerBound) {
       authListenerBound = true
       client.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_OUT') resetSessionState(set)
+        if (event === 'SIGNED_OUT') {
+          closeBuildingChannel()
+          closeDirectChannel()
+          if (presenceCh) {
+            void presenceCh.unsubscribe()
+            presenceCh = null
+          }
+          cachedSessionUserId = null
+          set({
+            profile: null,
+            presence: [],
+            channelMessages: [],
+            channelBuildingId: null,
+            channelBuildingName: null,
+            dmWith: null,
+            dmThread: [],
+            dmUnread: {},
+            dmTyping: null,
+            status: 'anonymous',
+          })
+        }
         if (event === 'PASSWORD_RECOVERY') set({ recovery: true })
         if (event === 'SIGNED_IN' && session?.user) {
           cachedSessionUserId = session.user.id
@@ -682,11 +470,7 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
 
     const { data } = await client.auth.getSession()
     const user = data.session?.user
-    if (!user) {
-      booted = false
-      return
-    }
-    set({ quickAccount: Boolean(user.is_anonymous) })
+    if (!user) return
 
     // load or provision the profile row
     let profile: SocialProfile | null = null
@@ -709,7 +493,7 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
           return ''
         }
       })()
-      const fallback = (user.email?.split('@')[0] ?? 'guest').replace(/[^a-z0-9_-]/gi, '').slice(0, 10)
+      const fallback = (user.email?.split('@')[0] ?? 'operator').replace(/[^a-z0-9_-]/gi, '').slice(0, 10)
         || `op-${user.id.slice(0, 4)}`
       // The chosen handle also travels in user_metadata so it survives email
       // confirmation on another device/origin (localStorage does not).
@@ -719,20 +503,12 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
       const candidates: string[] = []
       if (pending.length >= 3 && pending.length <= 16) candidates.push(pending)
       if (meta.length >= 3 && meta.length <= 16 && meta !== pending) candidates.push(meta)
-      // A taken name becomes name_42 rather than something unrecognisable.
-      const wanted = candidates[0]
-      if (wanted) candidates.push(`${wanted.slice(0, 13)}_${Math.floor(10 + Math.random() * 90)}`)
-      candidates.push(fallback.length >= 3 ? fallback : `op-${user.id.slice(0, 6)}`, `guest-${user.id.slice(0, 8)}`)
+      candidates.push(fallback.length >= 3 ? fallback : `op-${user.id.slice(0, 6)}`)
 
-      // Pick a look so a room of new people is not a room of clones.
-      const look = {
-        body: BODY_SWATCHES[parseInt(user.id.slice(0, 2), 16) % BODY_SWATCHES.length],
-        visor: VISOR_SWATCHES[parseInt(user.id.slice(2, 4), 16) % VISOR_SWATCHES.length],
-      }
       for (const handle of candidates) {
         const { data: created, error: ierr } = await client
           .from('profiles')
-          .insert({ id: user.id, handle, ...look })
+          .insert({ id: user.id, handle })
           .select()
           .single()
         if (created) {
@@ -759,42 +535,15 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     if (!profile) return
 
     // city presence: one global channel; facilities filter it locally
-    if (presenceCh) void presenceCh.unsubscribe()
     presenceCh = client.channel('nexus-city', {
       config: { presence: { key: presenceKey } },
     })
     presenceCh.on('presence', { event: 'sync' }, () => pullPresence(set))
-    presenceCh.on('broadcast', { event: 'move' }, ({ payload }) => {
-      const { userId, x, y } = (payload ?? {}) as { userId?: string; x?: number; y?: number }
-      if (typeof userId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return
-      if (userId !== get().profile?.id) for (const listener of moveListeners) listener(userId, x as number, y as number)
-    })
-    presenceCh.on('broadcast', { event: 'chat' }, ({ payload }) => {
-      const room = (payload as { room?: unknown } | undefined)?.room
-      if (typeof room !== 'string') return
-      if (room === get().channelBuildingId) void pullRoom()
-      else set((s) => ({ roomActivity: { ...s.roomActivity, [room]: true } }))
-    })
     presenceCh.subscribe(async (s) => {
-      if (s !== 'SUBSCRIBED') return
-      pushPresence(get, set)
-      void pullRoom()
+      if (s === 'SUBSCRIBED') pushPresence(get, set)
     })
-    if (inboxCh) void inboxCh.unsubscribe()
-    inboxCh = client.channel(`inbox:${profile.id}`)
-    inboxCh.on('broadcast', { event: 'new' }, () => {
-      void pullThread()
-      void get().refreshUnread()
-    })
-    inboxCh.subscribe()
     set({ status: 'online' })
     void get().refreshUnread()
-    } catch {
-      booted = false
-      set({ status: get().profile ? 'online' : 'anonymous', authError: 'Could not reach the server. Check your connection and try again.' })
-    } finally {
-      set({ booting: false })
-    }
   },
 
   clearAuthError: () => set({ authError: null }),
@@ -962,10 +711,6 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
   },
 
   signOut: async () => {
-    if (get().demo) {
-      set({ demo: false, profile: null, status: 'offline', presence: [], channelMessages: [], channelBuildingId: null, dmWith: null, conversations: [], dmUnread: {} })
-      return
-    }
     if (!socialEnabled) return
     const client = await supabase()
     await client.auth.signOut()
@@ -986,12 +731,6 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
 
   saveIdentity: async (patch) => {
     const { profile, status } = get()
-    if (get().demo && profile) {
-      const next = { ...profile, ...patch, handle: cleanHandle(patch.handle ?? profile.handle) || profile.handle }
-      set({ profile: next, accountNotice: { tone: 'ok', text: 'Saved' } })
-      writeJson(DEMO_KEY, next)
-      return
-    }
     if (!socialEnabled || status !== 'online' || !profile) return
     set({ accountBusy: true, accountNotice: null })
     const client = await supabase()
@@ -1084,13 +823,8 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     set({ accountBusy: true })
     const client = await supabase()
     try {
-      const { error } = await client.rpc('delete_my_user')
-      if (error) {
-        set({ accountBusy: false, accountNotice: { tone: 'error', text: 'Your account could not be deleted. Nothing was changed.' } })
-        return
-      }
-      await client.auth.signOut({ scope: 'local' })
-      signalSignOut()
+      await client.from('profiles').delete().eq('id', profile.id)
+      await client.rpc('delete_my_user')
       resetSessionState(set)
       set({ accountNotice: { tone: 'ok', text: 'ACCOUNT DELETED' } })
     } catch (e: unknown) {
@@ -1124,112 +858,137 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
 
   enterBuilding: async (buildingId, buildingName) => {
     if (get().channelBuildingId === buildingId) return
-    set((s) => ({
-      channelBuildingId: buildingId,
-      channelBuildingName: buildingName,
-      channelMessages: [],
-      roomActivity: { ...s.roomActivity, [buildingId]: false },
-    }))
-    if (get().demo) {
-      const log = demoLog.get(buildingId) ?? demoWelcome(buildingId)
-      demoLog.set(buildingId, log)
-      set({ channelMessages: log })
-      return
-    }
+    closeBuildingChannel()
+    set({ channelBuildingId: buildingId, channelBuildingName: buildingName, channelMessages: [] })
     pushPresence(get, set)
-    await pullRoom()
+    if (!socialEnabled || get().status !== 'online') return
+
+    const client = await supabase()
+    buildingCh = client.channel(`building:${buildingId}`)
+    buildingCh.on('broadcast', { event: 'chat' }, ({ payload }) => {
+      const m = payload as BuildingChannelMessage & { cid?: string }
+      if (m.cid === presenceKey) return
+      set((s) => ({
+        channelMessages: [...s.channelMessages, { ...m, at: m.at ?? Date.now() }].slice(-60),
+      }))
+    })
+    buildingCh.subscribe(async (s) => {
+      if (s !== 'SUBSCRIBED') return
+      const { data } = await client
+        .from('building_messages')
+        .select('user_id, handle, body, visor, content, created_at')
+        .eq('building_id', buildingId)
+        .order('created_at', { ascending: false })
+        .limit(40)
+      if (data && get().channelBuildingId === buildingId) {
+        const history: BuildingChannelMessage[] = data
+          .map((r) => ({
+            userId: r.user_id as string,
+            handle: r.handle as string,
+            body: r.body as string,
+            visor: r.visor as string,
+            content: r.content as string,
+            at: Date.parse(r.created_at as string),
+          }))
+          .reverse()
+        set({ channelMessages: history })
+      }
+    })
+    void buildingName
   },
 
   leaveBuilding: async () => {
     if (get().channelBuildingId === null) return
+    closeBuildingChannel()
     set({ channelBuildingId: null, channelBuildingName: null, channelMessages: [] })
     pushPresence(get, set)
   },
 
-  sendToChannel: async (content, retry) => {
-    const { profile, channelBuildingId: room, status } = get()
+  sendToChannel: async (content) => {
+    const { profile, channelBuildingId, status } = get()
+    if (!content.trim() || !profile || status !== 'online' || !channelBuildingId) {
+      if (status === 'online' && !profile) set({ authError: 'IDENTITY REQUIRED // COMPLETE YOUR ACCOUNT' })
+      return
+    }
     const clean = content.trim().slice(0, 240)
-    if (!clean || !profile || status !== 'online' || !room) return
-    const localId = retry ?? `local-${++localSerial}`
-    const message: BuildingChannelMessage = {
-      localId,
-      delivery: 'sending',
+    const msg: BuildingChannelMessage & { cid: string } = {
       userId: profile.id,
       handle: profile.handle,
       body: profile.body,
       visor: profile.visor,
       content: clean,
       at: Date.now(),
+      cid: presenceKey,
     }
-    const patch = (change: (list: BuildingChannelMessage[]) => BuildingChannelMessage[]) =>
-      set((s) => (s.channelBuildingId === room ? { channelMessages: change(s.channelMessages) } : {}))
-    patch((list) => [...list.filter((m) => m.localId !== localId), message])
-
-    if (get().demo) {
-      const add = (m: BuildingChannelMessage) => {
-        demoLog.set(room, [...(demoLog.get(room) ?? []), m])
-        patch(() => demoLog.get(room) ?? [])
-      }
-      add({ ...message, delivery: undefined })
-      window.setTimeout(() => add(demoReply(room, clean)), 900 + Math.random() * 1200)
-      return
+    set((s) => ({ channelMessages: [...s.channelMessages, msg].slice(-60) }))
+    const client = await supabase()
+    const { cid, ...payload } = msg
+    if (buildingCh) {
+      void buildingCh.send({ type: 'broadcast', event: 'chat', payload: { ...payload, cid } })
     }
-
-    const fail = (error: { message: string } | null) => {
-      patch((list) => list.map((m) => (m.localId === localId ? { ...m, delivery: 'failed' } : m)))
-      set({ accountNotice: { tone: 'error', text: sendError(error) } })
-    }
-    try {
-      const client = await supabase()
-      const { data, error } = await client
-        .from('building_messages')
-        .insert({
-          building_id: room,
-          user_id: profile.id,
-          handle: profile.handle,
-          body: profile.body,
-          visor: profile.visor,
-          content: clean,
-        })
-        .select('id, created_at')
-        .single()
-      if (error) {
-        fail(error)
-        return
-      }
-      patch((list) => [
-        ...list.filter((m) => m.localId !== localId && m.id !== data.id),
-        { ...message, delivery: undefined, id: data.id as number, at: Date.parse(data.created_at as string) },
-      ])
-      void presenceCh?.send({ type: 'broadcast', event: 'chat', payload: { room } })
-    } catch {
-      fail(null)
-    }
+    void client.from('building_messages').insert({
+      building_id: channelBuildingId,
+      user_id: payload.userId,
+      handle: payload.handle,
+      body: payload.body,
+      visor: payload.visor,
+      content: payload.content,
+    })
   },
 
   /* ---------------------------------------------------------------- */
 
   openDirect: async (userId, handle) => {
     const { profile, status } = get()
-    if (status !== 'online' || !profile || userId === profile.id) return
+    if (!socialEnabled || status !== 'online' || !profile || userId === profile.id) return
     closeDirectChannel()
-    rememberHandle(userId, handle)
-    set({ dmWith: { userId, handle }, dmThread: get().demo ? demoThreads.get(userId) ?? [] : [], dmTyping: null })
-    get().markThreadRead(userId)
-    if (get().demo) return
-
     // sorted pair key so both sides land on the same channel
     const pair = [profile.id, userId].sort().join(':')
+    set({ dmWith: { userId, handle }, dmThread: [], dmTyping: null })
+    get().markThreadRead(userId)
+
     const client = await supabase()
-    if (get().dmWith?.userId !== userId) return
     dmCh = client.channel(`dm:${pair}`)
+    dmCh.on('broadcast', { event: 'dm' }, ({ payload }) => {
+      const m = payload as DirectThreadMessage & { cid?: string }
+      if (m.cid === presenceKey) return
+      set((s) => ({
+        dmThread: [...s.dmThread, m as DirectThreadMessage].slice(-80),
+        dmTyping: s.dmTyping?.userId === m.userId ? null : s.dmTyping,
+      }))
+    })
     dmCh.on('broadcast', { event: 'typing' }, ({ payload }) => {
       const m = payload as { userId?: string; handle?: string }
       if (!m.userId || m.userId === profile.id) return
       set({ dmTyping: { userId: m.userId, handle: m.handle ?? handle, until: Date.now() + 2600 } })
     })
-    dmCh.subscribe()
-    await pullThread()
+    dmCh.subscribe(async (s) => {
+      if (s !== 'SUBSCRIBED') return
+      const { data } = await client
+        .from('direct_messages')
+        .select('sender_id, sender_handle, sender_body, recipient_id, content, created_at')
+        .or(
+          `and(sender_id.eq.${profile.id},recipient_id.eq.${userId}),and(sender_id.eq.${userId},recipient_id.eq.${profile.id})`,
+        )
+        .order('created_at', { ascending: false })
+        .limit(60)
+      if (!data || get().dmWith?.userId !== userId) return
+      const thread: DirectThreadMessage[] = data
+        .filter(
+          (r) =>
+            (r.sender_id === profile.id && r.recipient_id === userId) ||
+            (r.sender_id === userId && r.recipient_id === profile.id),
+        )
+        .map((r) => ({
+          userId: r.sender_id as string,
+          handle: r.sender_handle as string,
+          body: r.sender_body as string,
+          content: r.content as string,
+          at: Date.parse(r.created_at as string),
+        }))
+        .reverse() // newest-first query -> oldest-first thread
+      set({ dmThread: thread })
+    })
   },
 
   closeDirect: () => {
@@ -1239,80 +998,30 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     if (userId) get().markThreadRead(userId)
   },
 
-  sendDirect: async (content, retry) => {
+  sendDirect: async (content) => {
     const { profile, dmWith, status } = get()
+    if (!content.trim() || !profile || !dmWith || status !== 'online') return
     const clean = content.trim().slice(0, 240)
-    if (!clean || !profile || !dmWith || status !== 'online') return
-    const peer = dmWith.userId
-    const localId = retry ?? `local-${++localSerial}`
-    const message: DirectThreadMessage = {
-      localId,
-      delivery: 'sending',
+    const msg: DirectThreadMessage & { cid: string } = {
       userId: profile.id,
       handle: profile.handle,
       body: profile.body,
       content: clean,
       at: Date.now(),
+      cid: presenceKey,
     }
-    const patch = (change: (list: DirectThreadMessage[]) => DirectThreadMessage[]) =>
-      set((s) => (s.dmWith?.userId === peer ? { dmThread: change(s.dmThread) } : {}))
-    patch((list) => [...list.filter((m) => m.localId !== localId), message])
-
-    if (get().demo) {
-      const add = (m: DirectThreadMessage, unread: number) => {
-        demoThreads.set(peer, [...(demoThreads.get(peer) ?? []), m])
-        patch(() => demoThreads.get(peer) ?? [])
-        set((s) => ({
-          conversations: [
-            { userId: peer, handle: dmWith.handle, preview: m.content, at: m.at, unread: s.dmWith?.userId === peer ? 0 : unread },
-            ...s.conversations.filter((c) => c.userId !== peer),
-          ],
-        }))
-      }
-      add({ ...message, delivery: undefined }, 0)
-      window.setTimeout(() => {
-        const reply = demoReply('dm', clean)
-        add({ ...reply, userId: peer, handle: dmWith.handle }, 1)
-      }, 1200)
-      return
+    set((s) => ({ dmThread: [...s.dmThread, msg].slice(-80) }))
+    const client = await supabase()
+    const { cid, ...payload } = msg
+    if (dmCh) {
+      void dmCh.send({ type: 'broadcast', event: 'dm', payload: { ...payload, cid } })
     }
-
-    const fail = (error: { message: string } | null) => {
-      patch((list) => list.map((m) => (m.localId === localId ? { ...m, delivery: 'failed' } : m)))
-      set({ accountNotice: { tone: 'error', text: sendError(error) } })
-    }
-    try {
-      const client = await supabase()
-      const { data, error } = await client
-        .from('direct_messages')
-        .insert({
-          sender_id: profile.id,
-          recipient_id: peer,
-          sender_handle: profile.handle,
-          sender_body: profile.body,
-          content: clean,
-        })
-        .select('id, created_at')
-        .single()
-      if (error) {
-        fail(error)
-        return
-      }
-      patch((list) => [
-        ...list.filter((m) => m.localId !== localId && m.id !== data.id),
-        { ...message, delivery: undefined, id: data.id as number, at: Date.parse(data.created_at as string) },
-      ])
-      // An empty bell: the recipient reads the message through the database.
-      const bell = client.channel(`inbox:${peer}`)
-      void bell
-        .httpSend('new', {})
-        .catch(() => {
-          /* they will still see it on their next poll */
-        })
-        .finally(() => void client.removeChannel(bell))
-      void get().refreshUnread()
-    } catch {
-      fail(null)
-    }
+    void client.from('direct_messages').insert({
+      sender_id: payload.userId,
+      recipient_id: dmWith.userId,
+      sender_handle: payload.handle,
+      sender_body: payload.body,
+      content: payload.content,
+    })
   },
 }))
