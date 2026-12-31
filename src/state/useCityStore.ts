@@ -12,15 +12,30 @@ import type {
   OverlayMode,
   QualityLevel,
   SelectedEntity,
+  ViewWeather,
 } from '../types'
 import type { CityEngine } from '../engine/CityEngine'
 import { ambient } from '../audio/ambient'
-import { defaultBookmarks, GOALS, createNewsItem } from '../data/world'
-import { createEventForType } from '../data/events'
-import { WORLD_SIZE } from '../data/city'
+import { buildingCodexId, defaultBookmarks, getFaction, GOALS, createNewsItem } from '../data/world'
+import { CIVIC_COOLDOWN, CIVIC_REACTIONS, createEventForType } from '../data/events'
+import { getDistrict } from '../data/city'
+import {
+  type Contract,
+  type UpgradeId,
+  GOAL_REWARD,
+  REACH,
+  RIDE_FARE,
+  STARTING_CREDITS,
+  UPGRADES,
+  createOffers,
+  distanceToLot,
+  payoutFor,
+  rankFor,
+} from '../data/contracts'
 import { useSocialStore } from '../social/useSocialStore'
 import {
   CASCADE_RULES,
+  MAX_CASCADE_CHAIN,
   createCascadeEvent,
   createEconomy,
   daylightForHour,
@@ -28,7 +43,7 @@ import {
   type EconomyState,
 } from '../sim/economy'
 
-export type PanelId = 'map' | 'sectors' | 'transit' | 'systems' | 'messages' | 'profile' | 'settings' | null
+export type PanelId = 'jobs' | 'map' | 'sectors' | 'transit' | 'systems' | 'messages' | 'profile' | 'settings' | null
 
 const STORAGE_KEY = 'nexus-city-progress-v1'
 
@@ -46,6 +61,13 @@ interface PersistedProgress {
   codexFound: string[]
   goalsDone: string[]
   workerLayers: boolean
+  credits: number
+  creditsEarned: number
+  jobsDone: number
+  ridesTaken: number
+  festivalsThrown: number
+  upgrades: UpgradeId[]
+  contract: Contract | null
 }
 
 function readProgress(): Partial<PersistedProgress> {
@@ -79,6 +101,13 @@ function persistSoon() {
         codexFound: state.codexFound,
         goalsDone: state.goalsDone,
         workerLayers: state.workerLayers,
+        credits: state.credits,
+        creditsEarned: state.creditsEarned,
+        jobsDone: state.jobsDone,
+        ridesTaken: state.ridesTaken,
+        festivalsThrown: state.festivalsThrown,
+        upgrades: state.upgrades,
+        contract: state.contract,
       }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch {
@@ -178,7 +207,6 @@ interface CityStore {
 
   player: PlayerState
   setPlayer: (p: Partial<PlayerState>) => void
-  playerMoveTo: (x: number, y: number) => void
   playerStop: () => void
   playerFollow: boolean
   setPlayerFollow: (on: boolean) => void
@@ -292,20 +320,54 @@ interface CityStore {
   tickEconomy: (dt?: number) => void
   runCascades: () => void
 
+  /** The citizen's own wallet; `economy.credits` is the city's ledger. */
+  credits: number
+  creditsEarned: number
+  jobsDone: number
+  ridesTaken: number
+  upgrades: UpgradeId[]
+  offers: Contract[]
+  contract: Contract | null
+  refreshOffers: () => void
+  acceptContract: (id: string) => void
+  abandonContract: () => void
+  /** Do the current stop's action, if the citizen is standing next to it. */
+  interact: () => void
+  /** Walk the citizen to the current stop. */
+  walkToContract: () => void
+  walkToBuilding: (building: Building) => void
+  buyUpgrade: (id: UpgradeId) => void
+  rideTo: (stationId: string) => void
+
+  /** Epoch ms each civic action / faction channel becomes usable again. */
+  cooldowns: Record<string, number>
+  startCooldown: (key: string, seconds: number) => void
+
   dispatchEvent: (event: CityEvent) => void
-  triggerEvent: (type: CityEvent['type'], district?: DistrictId) => CityEvent
+  /** Player-triggered civic action; false while it is cooling down or running. */
+  triggerEvent: (type: CityEvent['type'], district?: DistrictId) => boolean
+  /** Close the open panel and move the camera, so you see where you went. */
+  jump: (move: (engine: CityEngine) => void) => void
 }
 
-/** Map an event type onto the renderer weather presentation. */
-export function weatherKindFor(type: CityEvent['type']) {
-  if (type === 'rain') return 'rain' as const
-  if (type === 'weather') return 'haze' as const
-  if (type === 'festival') return 'festival' as const
-  return 'clear' as const
+const CLEAR_AIR: WeatherState = { label: 'CLEAR AIR', detail: 'CEILING VENTS IDLE', humidity: 71, wind: 3.2 }
+
+const EVENT_WEATHER: Partial<Record<CityEvent['type'], WeatherState & { kind: ViewWeather }>> = {
+  rain: { kind: 'rain', label: 'ACID DRIZZLE', detail: 'CEILING VENTS / LOW VISIBILITY', humidity: 94, wind: 6.4 },
+  weather: { kind: 'haze', label: 'PARTICULATE HAZE', detail: 'VISIBILITY REDUCED / OUTER RING', humidity: 79, wind: 4.1 },
+  festival: { kind: 'festival', label: 'NEON FESTIVAL', detail: 'HOLO PARADE / HIGH AUDIO', humidity: 66, wind: 2.4 },
 }
 
-const nowTime = () => {
-  const d = new Date()
+/** Weather comes from the newest live event that has any, else the air is clear. */
+function weatherFor(events: CityEvent[]) {
+  const source = [...events].reverse().find((e) => EVENT_WEATHER[e.type])
+  if (!source) return { weather: CLEAR_AIR, kind: 'clear' as const }
+  const { kind, ...weather } = EVENT_WEATHER[source.type]!
+  return { weather, kind }
+}
+
+const nowTime = (minutesAgo = 0) => {
+  const d = new Date(Date.now() - minutesAgo * 60_000)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
 }
 
@@ -321,23 +383,23 @@ const INITIAL_REP: Record<FactionId, number> = {
 const SEED_NEWS: NewsItem[] = [
   {
     id: 'news-seed-1',
-    headline: 'CEILING CONDENSERS BEGIN MORNING CYCLE',
-    body: 'Artificial dawn is on schedule. Expect low haze over the outer ring until 07:10.',
-    time: '06:02',
+    headline: 'CEILING CONDENSERS START A NEW CYCLE',
+    body: 'The vents are on schedule. Expect low haze over the outer ring for the next hour.',
+    time: nowTime(16).slice(0, 5),
     tone: 'calm',
   },
   {
     id: 'news-seed-2',
-    headline: 'MARKET STALLS OPEN EARLY',
-    body: 'The Neon Market reports a strong start to the trading cycle. Noodle queues already forming.',
-    time: '06:09',
+    headline: 'MARKET STALLS STAY OPEN LATE',
+    body: 'The Neon Market reports a strong trading cycle. Noodle queues already forming.',
+    time: nowTime(9).slice(0, 5),
     tone: 'trade',
   },
   {
     id: 'news-seed-3',
     headline: 'MAGLEV CYAN LINE RUNNING NOMINAL',
-    body: 'All five cars reporting. Transit authority says the morning spike is within tolerance.',
-    time: '06:14',
+    body: 'All five cars reporting. Transit authority says the load is within tolerance.',
+    time: nowTime(4).slice(0, 5),
     tone: 'calm',
   },
 ]
@@ -345,21 +407,21 @@ const SEED_NEWS: NewsItem[] = [
 const seedLog: LogEntry[] = [
   {
     id: 'seed-1',
-    time: '06:12:44',
+    time: nowTime(2),
     title: 'CIVIC MESH ONLINE',
     message: 'All nine districts synchronized to the Central Nexus clock.',
     severity: 'info',
   },
   {
     id: 'seed-2',
-    time: '06:14:02',
+    time: nowTime(7),
     title: 'WEATHER CONTROL',
-    message: 'Ceiling condensers cycling. Artificial dawn scheduled for 06:30.',
+    message: 'Ceiling condensers cycling. No drizzle on the schedule.',
     severity: 'info',
   },
   {
     id: 'seed-3',
-    time: '06:18:37',
+    time: nowTime(12),
     title: 'PATROL NETWORK',
     message: '42 drone units active above the transit spine. No anomalies.',
     severity: 'info',
@@ -381,8 +443,6 @@ function readSavedPlayer(key: string): { x: number; y: number } | null {
 
 const savedPlayer = readSavedPlayer(LEGACY_PLAYER_KEY)
 
-const clampCell = (v: number) => Math.max(0, Math.min(WORLD_SIZE, v))
-
 const defaultPlayer: PlayerState = {
   x: savedPlayer?.x ?? 99,
   y: savedPlayer?.y ?? 107,
@@ -395,7 +455,12 @@ const defaultPlayer: PlayerState = {
 
 export const useCityStore = create<CityStore>()((set, get) => ({
   engine: null,
-  setEngine: (engine) => set({ engine }),
+  setEngine: (engine) => {
+    set({ engine })
+    // A fresh engine (e.g. after signing back in) starts with no live state.
+    engine?.setEvents(get().events)
+    engine?.setOverlay(get().overlay)
+  },
 
   city: null,
   buildingsById: new Map(),
@@ -403,6 +468,10 @@ export const useCityStore = create<CityStore>()((set, get) => ({
     set((state) => ({
       city,
       buildingsById: new Map(city.buildings.map((b) => [b.id, b])),
+      // A new seed renames every building; a saved job there can't be finished.
+      contract: state.contract?.steps.every((step) => city.buildings.some((b) => b.id === step.buildingId))
+        ? state.contract
+        : null,
       bookmarks: state.bookmarks.length ? state.bookmarks : defaultBookmarks(city),
     })),
   getBuilding: (id) => (id ? get().buildingsById.get(id) ?? null : null),
@@ -412,14 +481,6 @@ export const useCityStore = create<CityStore>()((set, get) => ({
 
   player: defaultPlayer,
   setPlayer: (p) => set((s) => ({ player: { ...s.player, ...p } })),
-  playerMoveTo: (x, y) =>
-    set((s) => ({
-      player: {
-        ...s.player,
-        target: { x: clampCell(x), y: clampCell(y) },
-        moving: true,
-      },
-    })),
   playerStop: () => set((s) => ({ player: { ...s.player, moving: false, target: null, path: [] } })),
   playerFollow: false,
   setPlayerFollow: (on) => {
@@ -438,10 +499,10 @@ export const useCityStore = create<CityStore>()((set, get) => ({
   clearMoveKeys: () => set({ moveKeys: { up: false, down: false, left: false, right: false, sprint: false } }),
   togglePlayerMode: () => {
     const mode = get().player.mode === 'citizen' ? 'survey' : 'citizen'
-    set((s) => ({ player: { ...s.player, mode, moving: false, target: null } }))
+    set((s) => ({ player: { ...s.player, mode, moving: false, target: null, path: [] } }))
     get().pushToast({
       title: mode === 'citizen' ? 'CITIZEN MODE' : 'SURVEY MODE',
-      message: mode === 'citizen' ? 'Double-click open ground to walk your citizen there.' : 'Double-click focuses the camera instead of walking.',
+      message: mode === 'citizen' ? 'WASD to walk, or double-click open ground to walk there.' : 'Double-click focuses the camera instead of walking.',
       severity: 'info',
     })
   },
@@ -462,7 +523,9 @@ export const useCityStore = create<CityStore>()((set, get) => ({
     set({ selectedId: building?.id ?? null, selectedEntity: null, followingEntity: false })
     if (building) {
       get().discover(building.id)
-      get().engine?.setFollowingEntity(null)
+      // Only landmarks have a codex entry of their own.
+      if (building.landmark) get().discoverCodex(buildingCodexId(building))
+      get().engine?.clearEntity()
     }
   },
   clearSelection: () => {
@@ -476,7 +539,7 @@ export const useCityStore = create<CityStore>()((set, get) => ({
     set({ selectedEntity: entity, selectedId: null, facilityOpen: false, activePanel: null })
   },
   clearEntity: () => {
-    get().engine?.setFollowingEntity(null)
+    get().engine?.clearEntity()
     set({ selectedEntity: null, followingEntity: false })
   },
   followingEntity: false,
@@ -533,11 +596,20 @@ export const useCityStore = create<CityStore>()((set, get) => ({
   factionRep: { ...INITIAL_REP, ...(savedProgress.factionRep ?? {}) },
   adjustRep: (faction, delta) => {
     const current = get().factionRep[faction] ?? 50
-    set({ factionRep: { ...get().factionRep, [faction]: Math.max(0, Math.min(100, current + delta)) } })
+    const next = Math.max(0, Math.min(100, current + delta))
+    set({ factionRep: { ...get().factionRep, [faction]: next } })
     persistSoon()
+    // A faction that likes you opens its file.
+    if (next >= 60) get().discoverCodex(`fac-${faction}`)
   },
 
-  codexFound: savedProgress.codexFound ?? [],
+  // Older saves filed an entry for every ordinary building, which do not exist.
+  codexFound: [
+    ...new Set([
+      ...(savedProgress.codexFound ?? []).filter((id) => !id.startsWith('lm-b-')),
+      ...(savedProgress.visitedDistricts ?? ['central']).map((id) => `dist-${id}`),
+    ]),
+  ],
   discoverCodex: (id) => {
     if (get().codexFound.includes(id)) return
     set({ codexFound: [...get().codexFound, id] })
@@ -614,22 +686,18 @@ export const useCityStore = create<CityStore>()((set, get) => ({
   },
   removeEvent: (id) => {
     const removed = get().events.find((e) => e.id === id)
-    const remaining = get().events.filter((e) => e.id !== id)
-    set({ events: remaining })
-    const next = remaining[remaining.length - 1] ?? null
-    get().engine?.setEvent(next)
-    if (removed) {
-      get().addLog({
-        title: 'EVENT CLEARED',
-        message: `${removed.title} resolved. Civic systems returning to nominal.`,
-        severity: 'info',
-        district: removed.district,
-      })
-    }
-    if (!remaining.some((e) => e.type === 'rain' || e.type === 'weather' || e.type === 'festival')) {
-      get().setWeather({ label: 'ARTIFICIAL DAWN', detail: 'CEILING LIGHTS / LOW HAZE', humidity: 71, wind: 3.2 })
-      get().engine?.setEnvironment({ weather: 'clear' })
-    }
+    if (!removed) return
+    const events = get().events.filter((e) => e.id !== id)
+    const { weather, kind } = weatherFor(events)
+    set({ events, weather })
+    get().engine?.setEvents(events)
+    get().engine?.setEnvironment({ weather: kind })
+    get().addLog({
+      title: 'EVENT CLEARED',
+      message: `${removed.title} resolved. Civic systems returning to nominal.`,
+      severity: 'info',
+      district: removed.district,
+    })
   },
   addLog: (entry) =>
     set({
@@ -674,6 +742,7 @@ export const useCityStore = create<CityStore>()((set, get) => ({
   visitDistrict: (id) => {
     if (get().visitedDistricts.includes(id)) return
     set({ visitedDistricts: [...get().visitedDistricts, id] })
+    get().discoverCodex(`dist-${id}`)
     persistSoon()
     get().checkGoals()
   },
@@ -693,7 +762,7 @@ export const useCityStore = create<CityStore>()((set, get) => ({
 
   stats: initialStats,
   setStats: (stats) => set({ stats: { ...get().stats, ...stats } }),
-  weather: { label: 'ARTIFICIAL DAWN', detail: 'CEILING LIGHTS / LOW HAZE', humidity: 71, wind: 3.2 },
+  weather: CLEAR_AIR,
   setWeather: (weather) => set({ weather }),
   clock: nowTime(),
   setClock: (clock) => set({ clock }),
@@ -719,6 +788,7 @@ export const useCityStore = create<CityStore>()((set, get) => ({
     for (const rule of CASCADE_RULES) {
       for (const source of s.events) {
         if (source.type !== rule.from) continue
+        if ((source.chain ?? 0) >= MAX_CASCADE_CHAIN) continue
         if (now - source.startedAt < rule.delay * 1000) continue
         const key = `${source.id}:${rule.to}`
         if (firedCascades.has(key)) continue
@@ -735,7 +805,7 @@ export const useCityStore = create<CityStore>()((set, get) => ({
   },
 
   goalsDone: savedProgress.goalsDone ?? [],
-  festivalsThrown: 0,
+  festivalsThrown: savedProgress.festivalsThrown ?? 0,
   checkGoals: () => {
     const s = get()
     const ctx: GoalContext = {
@@ -745,47 +815,187 @@ export const useCityStore = create<CityStore>()((set, get) => ({
       codexFound: s.codexFound,
       bookmarks: s.bookmarks,
       festivalsThrown: s.festivalsThrown,
+      jobsDone: s.jobsDone,
+      ridesTaken: s.ridesTaken,
+      creditsEarned: s.creditsEarned,
     }
     const newly = GOALS.filter((g) => !s.goalsDone.includes(g.id) && g.progress(ctx) >= g.target)
     if (!newly.length) return
-    set({ goalsDone: [...s.goalsDone, ...newly.map((g) => g.id)] })
+    set({
+      goalsDone: [...s.goalsDone, ...newly.map((g) => g.id)],
+      credits: get().credits + newly.length * GOAL_REWARD,
+    })
     persistSoon()
     for (const goal of newly) {
-      s.pushToast({ title: 'GOAL COMPLETE', message: `${goal.title} — ${goal.detail}`, severity: 'info' })
+      s.pushToast({ title: `GOAL COMPLETE +${GOAL_REWARD} CR`, message: goal.title, severity: 'info' })
     }
   },
 
   dispatchEvent: (event) => {
     const state = get()
     state.addEvent(event)
-    state.engine?.setEvent(event)
+    const { events } = get()
+    const { weather, kind } = weatherFor(events)
+    set({ weather })
+    state.engine?.setEvents(events)
+    state.engine?.setEnvironment({ weather: kind })
     state.pushNews(createNewsItem(state.city, event.district))
-    if (event.type === 'construction' || event.type === 'power') state.adjustRep('guild', 2)
-    if (event.type === 'market') state.adjustRep('kuro', 3)
-    if (event.type === 'network') state.adjustRep('cortex', 2)
-    if (event.type === 'rain' || event.type === 'weather') state.adjustRep('verdant', 2)
-    if (event.type === 'festival') {
-      state.adjustRep('civic', 1)
-      set({ festivalsThrown: state.festivalsThrown + 1 })
-    }
-    const weather = weatherKindFor(event.type)
-    if (event.type === 'rain') {
-      state.setWeather({ label: 'ACID DRIZZLE', detail: 'CEILING VENTS / LOW VISIBILITY', humidity: 94, wind: 6.4 })
-    } else if (event.type === 'weather') {
-      state.setWeather({ label: 'PARTICULATE HAZE', detail: 'VISIBILITY REDUCED / OUTER RING', humidity: 79, wind: 4.1 })
-    } else if (event.type === 'festival') {
-      state.setWeather({ label: 'NEON FESTIVAL', detail: 'HOLO PARADE / HIGH AUDIO', humidity: 66, wind: 2.4 })
-    }
-    state.engine?.setEnvironment({ weather })
-    state.checkGoals()
   },
 
   triggerEvent: (type, district) => {
     const state = get()
+    const key = `civic:${type}`
+    if ((state.cooldowns[key] ?? 0) > Date.now()) {
+      state.pushToast({ title: 'ACTION COOLING DOWN', message: 'The city needs a moment before you push that again.', severity: 'warning' })
+      return false
+    }
+    state.startCooldown(key, CIVIC_COOLDOWN)
     const event = createEventForType(type, district ?? state.camera.district)
     state.dispatchEvent(event)
     window.setTimeout(() => get().removeEvent(event.id), event.duration)
-    return event
+    for (const [faction, delta] of Object.entries(CIVIC_REACTIONS[type] ?? {})) {
+      state.adjustRep(faction as FactionId, delta)
+    }
+    if (type === 'festival') set({ festivalsThrown: get().festivalsThrown + 1 })
+    persistSoon()
+    get().checkGoals()
+    return true
+  },
+
+  jump: (move) => {
+    const { engine } = get()
+    set({ activePanel: null })
+    if (engine) move(engine)
+  },
+
+  cooldowns: {},
+  startCooldown: (key, seconds) => set({ cooldowns: { ...get().cooldowns, [key]: Date.now() + seconds * 1000 } }),
+
+  credits: savedProgress.credits ?? STARTING_CREDITS,
+  creditsEarned: savedProgress.creditsEarned ?? 0,
+  jobsDone: savedProgress.jobsDone ?? 0,
+  ridesTaken: savedProgress.ridesTaken ?? 0,
+  upgrades: savedProgress.upgrades ?? [],
+  offers: [],
+  contract: savedProgress.contract ?? null,
+  refreshOffers: () => {
+    const { city, engine, player, events } = get()
+    if (!city || !engine) return
+    set({ offers: createOffers({ city, mask: engine.getWalkMask(), player, events }) })
+  },
+  acceptContract: (id) => {
+    const offer = get().offers.find((o) => o.id === id)
+    if (!offer || get().contract) return
+    set({
+      contract: { ...offer, step: 0, startedAt: Date.now() },
+      offers: get().offers.filter((o) => o.id !== id),
+      activePanel: null,
+    })
+    persistSoon()
+    get().locatePlayer()
+    get().pushToast({ title: 'CONTRACT ACCEPTED', message: `${offer.title}. Follow the dots to the first stop.`, severity: 'info' })
+  },
+  abandonContract: () => {
+    const { contract } = get()
+    if (!contract) return
+    get().playerStop()
+    set({ contract: null })
+    get().adjustRep(contract.faction, -1)
+    persistSoon()
+    get().pushToast({ title: 'CONTRACT DROPPED', message: `${getFaction(contract.faction).name} will remember that. Standing −1.`, severity: 'warning' })
+  },
+  interact: () => {
+    const state = get()
+    const { contract, player } = state
+    const step = contract?.steps[contract.step]
+    const building = step ? state.getBuilding(step.buildingId) : null
+    if (!contract || !step || !building || distanceToLot(player.x, player.y, building) > REACH) return
+    state.playerStop()
+    if (contract.step + 1 < contract.steps.length) {
+      set({ contract: { ...contract, step: contract.step + 1 } })
+      persistSoon()
+      state.pushToast({
+        title: `${step.action} — DONE`,
+        message: `Stop ${contract.step + 1} of ${contract.steps.length}. Next: ${state.getBuilding(contract.steps[contract.step + 1].buildingId)?.name ?? 'the next stop'}.`,
+        severity: 'info',
+      })
+      return
+    }
+    const elapsed = (Date.now() - contract.startedAt) / 1000
+    const payout = payoutFor(contract, state.factionRep[contract.faction] ?? 50, state.upgrades, elapsed)
+    const before = rankFor(state.jobsDone)
+    set({
+      contract: null,
+      credits: state.credits + payout.total,
+      creditsEarned: state.creditsEarned + payout.total,
+      jobsDone: state.jobsDone + 1,
+    })
+    state.adjustRep(contract.faction, contract.rep)
+    state.refreshOffers()
+    persistSoon()
+    const extras = [payout.rush && 'rush bonus', payout.trusted && 'trusted rate', payout.rig && 'courier rig'].filter(Boolean)
+    state.pushToast({
+      title: `CONTRACT PAID +${payout.total} CR`,
+      message: `${contract.title}.${extras.length ? ` Includes ${extras.join(', ')}.` : ''} Standing +${contract.rep}.`,
+      severity: 'info',
+    })
+    state.addLog({ title: 'CONTRACT COMPLETE', message: `${contract.title} paid ${payout.total} CR.`, severity: 'info', district: building.district })
+    const after = rankFor(state.jobsDone + 1)
+    if (after.name !== before.name) {
+      state.pushToast({ title: 'NEW RANK', message: `The city knows you as ${after.name} now.`, severity: 'info' })
+    }
+    get().checkGoals()
+  },
+  walkToContract: () => {
+    const { contract, getBuilding, walkToBuilding } = get()
+    const step = contract?.steps[contract.step]
+    const building = step ? getBuilding(step.buildingId) : null
+    if (building) walkToBuilding(building)
+  },
+  walkToBuilding: (building) => {
+    const { engine } = get()
+    if (!engine) return
+    if (engine.walkPlayerToBuilding(building)) {
+      set({ activePanel: null })
+      get().setPlayerFollow(true)
+    } else {
+      get().pushToast({ title: 'NO ROUTE', message: `No street leads to ${building.name}.`, severity: 'warning' })
+    }
+  },
+  buyUpgrade: (id) => {
+    const { credits, upgrades } = get()
+    const upgrade = UPGRADES.find((u) => u.id === id)
+    if (!upgrade || upgrades.includes(id) || credits < upgrade.cost) return
+    if (upgrade.requires && !upgrades.includes(upgrade.requires)) return
+    set({ credits: credits - upgrade.cost, upgrades: [...upgrades, id] })
+    persistSoon()
+    get().pushToast({ title: `${upgrade.name} INSTALLED`, message: upgrade.detail, severity: 'info' })
+  },
+  rideTo: (stationId) => {
+    const state = get()
+    const station = state.city?.stations.find((s) => s.id === stationId)
+    if (!station || !state.engine) return
+    if (state.events.some((e) => e.type === 'transit')) {
+      state.pushToast({ title: 'LINE ON HOLD', message: 'Trains are not running until the delay clears.', severity: 'warning' })
+      return
+    }
+    const fare = state.upgrades.includes('pass') ? 0 : RIDE_FARE
+    if (state.credits < fare) {
+      state.pushToast({ title: 'NOT ENOUGH CREDITS', message: `A ride costs ${fare} CR. Finish a contract first.`, severity: 'warning' })
+      return
+    }
+    const street = state.engine.stationStreet(station)
+    if (!street) return
+    set({ credits: state.credits - fare, ridesTaken: state.ridesTaken + 1, activePanel: null })
+    state.setPlayer({ x: street.x, y: street.y, moving: false, target: null, path: [], mode: 'citizen' })
+    state.setPlayerFollow(true)
+    persistSoon()
+    state.pushToast({
+      title: `ARRIVED — ${station.name.split(' // ')[0]}`,
+      message: `${getDistrict(station.district).name}.${fare ? ` Fare ${fare} CR.` : ' Pass accepted.'}`,
+      severity: 'info',
+    })
+    state.checkGoals()
   },
 }))
 

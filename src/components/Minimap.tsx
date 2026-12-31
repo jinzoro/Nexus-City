@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useCityStore } from '../state/useCityStore'
-import { TILE_H, TILE_W } from '../data/city'
+import { contractColor } from '../data/contracts'
 
 interface MinimapProps {
   size?: number
@@ -195,13 +195,11 @@ export function Minimap({ size = 164, detailed = false, interactive = true, clas
 
       // viewport
       if (engine) {
-        const bounds = engine.getViewBounds()
-        const pts: Array<[number, number]> = [
-          [mapX(bounds.minX), mapY(bounds.minY)],
-          [mapX(bounds.maxX), mapY(bounds.minY)],
-          [mapX(bounds.maxX), mapY(bounds.maxY)],
-          [mapX(bounds.minX), mapY(bounds.maxY)],
-        ]
+        const pts = engine.getViewCorners().map((c): [number, number] => [mapX(c.x), mapY(c.y)])
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(pad, pad, span, span)
+        ctx.clip()
         ctx.beginPath()
         ctx.moveTo(pts[0][0], pts[0][1])
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
@@ -211,19 +209,36 @@ export function Minimap({ size = 164, detailed = false, interactive = true, clas
         ctx.strokeStyle = 'rgba(143,248,255,0.95)'
         ctx.lineWidth = 0.8
         ctx.stroke()
-
-        const cam = engine.getCamera()
-        const cellX = cam.x / TILE_W + cam.y / TILE_H
-        const cellY = cam.y / TILE_H - cam.x / TILE_W
-        ctx.strokeStyle = 'rgba(255,79,163,0.9)'
-        ctx.lineWidth = 0.8
-        ctx.beginPath()
-        ctx.moveTo(mapX(cellX) - 3, mapY(cellY))
-        ctx.lineTo(mapX(cellX) + 3, mapY(cellY))
-        ctx.moveTo(mapX(cellX), mapY(cellY) - 3)
-        ctx.lineTo(mapX(cellX), mapY(cellY) + 3)
-        ctx.stroke()
+        ctx.restore()
       }
+
+      // contract stop, then the citizen on top of everything
+      const { player, contract, buildingsById } = useCityStore.getState()
+      const stop = contract ? buildingsById.get(contract.steps[contract.step].buildingId) : undefined
+      if (contract && stop) {
+        const x = mapX(stop.x + stop.w / 2)
+        const y = mapY(stop.y + stop.d / 2)
+        const color = contractColor(contract)
+        ctx.strokeStyle = color
+        ctx.lineWidth = 0.8
+        ctx.setLineDash([2, 2])
+        ctx.beginPath()
+        ctx.moveTo(mapX(player.x), mapY(player.y))
+        ctx.lineTo(x, y)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.moveTo(x, y - 4)
+        ctx.lineTo(x + 4, y)
+        ctx.lineTo(x, y + 4)
+        ctx.lineTo(x - 4, y)
+        ctx.fill()
+      }
+      ctx.fillStyle = '#05060f'
+      ctx.fillRect(mapX(player.x) - 2.5, mapY(player.y) - 2.5, 5, 5)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(mapX(player.x) - 1.5, mapY(player.y) - 1.5, 3, 3)
 
       // scan sweep
       const sweep = ((time * 0.22) % 1) * span
@@ -299,7 +314,7 @@ export function Minimap({ size = 164, detailed = false, interactive = true, clas
     <canvas
       ref={canvasRef}
       className={`minimap ${interactive ? 'minimap--interactive' : ''} ${className}`}
-      style={{ width: size, height: size }}
+      style={{ width: size, maxWidth: '100%', height: 'auto', aspectRatio: '1' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

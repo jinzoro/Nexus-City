@@ -14,15 +14,28 @@ import type {
   Train,
   Vehicle,
 } from '../types'
-import { getDistrict } from './city'
+import { districtForCell, getDistrict } from './city'
 import { pedMeta, type PedVariant } from '../engine/spriteFactory'
 
 /* ------------------------------------------------------------------ */
 /* Player goals                                                        */
 /* ------------------------------------------------------------------ */
 
-/** All nine district ids, for the sector-completion goal. */
 export const GOALS: Goal[] = [
+  {
+    id: 'goal-first-job',
+    title: 'FIRST PAYDAY',
+    detail: 'Finish a street contract. Press J to open the job board.',
+    target: 1,
+    progress: (s: GoalContext) => Math.min(s.jobsDone, 1),
+  },
+  {
+    id: 'goal-ride',
+    title: 'STAND BACK FROM THE DOORS',
+    detail: 'Walk to a maglev halt and ride to another one from the TRANSIT panel.',
+    target: 1,
+    progress: (s: GoalContext) => Math.min(s.ridesTaken, 1),
+  },
   {
     id: 'goal-districts',
     title: 'CAVE CARTOGRAPHER',
@@ -47,23 +60,37 @@ export const GOALS: Goal[] = [
   {
     id: 'goal-codex',
     title: 'LORE ARCHIVIST',
-    detail: 'File 5 codex entries from landmarks and events.',
+    detail: 'File 5 codex entries: visit landmarks and sectors, talk to occupants, earn faction trust.',
     target: 5,
     progress: (s: GoalContext) => Math.min(s.codexFound.length, 5),
   },
   {
     id: 'goal-festival',
     title: 'NEON PATRON',
-    detail: 'Throw a neon festival with a civic action and visit it while it burns.',
+    detail: 'Throw a neon festival yourself, from MESSAGES > CIVIC ACTIONS.',
     target: 1,
     progress: (s: GoalContext) => Math.min(s.festivalsThrown, 1),
   },
   {
     id: 'goal-vantage',
     title: 'VANTAGE KEEPER',
-    detail: 'Save a camera vantage point for the map rail.',
+    detail: 'Save a camera vantage point of your own (F, then B).',
     target: 1,
-    progress: (s: GoalContext) => Math.min(s.bookmarks.length, 1),
+    progress: (s: GoalContext) => Math.min(s.bookmarks.filter((b) => !isDefaultBookmark(b.id)).length, 1),
+  },
+  {
+    id: 'goal-jobs',
+    title: 'WORKING CITIZEN',
+    detail: 'Finish 10 street contracts.',
+    target: 10,
+    progress: (s: GoalContext) => Math.min(s.jobsDone, 10),
+  },
+  {
+    id: 'goal-credits',
+    title: 'CREDIT WHERE DUE',
+    detail: 'Earn 2,000 credits from contracts.',
+    target: 2000,
+    progress: (s: GoalContext) => Math.min(Math.round(s.creditsEarned), 2000),
   },
 ]
 
@@ -316,6 +343,11 @@ function stableIndex(id: string, length: number) {
   return h % length
 }
 
+function heading(axis: 'x' | 'y', dir: 1 | -1) {
+  if (axis === 'x') return dir > 0 ? 'east' : 'west'
+  return dir > 0 ? 'south' : 'north'
+}
+
 export function pedestrianEntity(n: Pedestrian): SelectedEntity {
   const { variant } = pedMeta(n)
   const role = PED_ROLES[variant]
@@ -326,7 +358,7 @@ export function pedestrianEntity(n: Pedestrian): SelectedEntity {
     label: `${name} // ${role.role}`,
     district: n.district,
     color: n.color,
-    detail: `Currently ${role.errands[stableIndex(n.id, role.errands.length)]}. Moving ${n.axis === 'x' ? 'east' : 'south'} at ${(n.speed * 1.8).toFixed(1)} km/h.`,
+    detail: `Currently ${role.errands[stableIndex(n.id, role.errands.length)]}. Moving ${heading(n.axis, n.dir)} at ${(n.speed * 1.8).toFixed(1)} km/h.`,
   }
 }
 
@@ -343,14 +375,14 @@ const VEHICLE_LABELS: Record<Vehicle['type'], { label: string; detail: string }>
 export function vehicleEntity(v: Vehicle): SelectedEntity {
   const info = VEHICLE_LABELS[v.type]
   const road = Math.round(v.lane / 11)
-  const district = getDistrict((['central', 'market', 'industrial', 'transit', 'residential', 'tech'] as const)[road % 6])
+  const district = getDistrict(v.axis === 'x' ? districtForCell(v.pos, v.lane) : districtForCell(v.lane, v.pos))
   return {
     kind: 'vehicle',
     id: v.id,
     label: `UNIT ${v.id.replace('v-', 'V-')} // ${info.label}`,
     district: district.id,
     color: v.color,
-    detail: `${info.detail} Corridor ${road.toString().padStart(2, '0')}, ${v.axis === 'x' ? 'eastbound' : 'southbound'} at ${Math.round(v.speed * 11)} km/h.`,
+    detail: `${info.detail} Corridor ${road.toString().padStart(2, '0')}, ${heading(v.axis, v.dir)}bound at ${Math.round(v.speed * 11)} km/h.`,
   }
 }
 
@@ -364,6 +396,11 @@ export function trainEntity(train: Train, rail: RailLine): SelectedEntity {
     color: rail.color,
     detail: `${Math.round(progress * 100)}% along the line. ${train.dir > 0 ? 'Outbound' : 'Inbound'} through the ${rail.kind.toUpperCase()} corridor.`,
   }
+}
+
+/** The pre-seeded vantages use this prefix; ones the player saves use `bm-`. */
+export function isDefaultBookmark(id: string) {
+  return id.startsWith('bookmark-')
 }
 
 /** Bookmarks start pre-seeded with a few useful vantage points. */

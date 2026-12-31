@@ -66,6 +66,14 @@ export function daylightForHour(hour: number) {
   return clamp(0.12 + ((cycle + 1) / 2) * 0.88, 0.12, 1)
 }
 
+/** Named part of the artificial day, for HUD labels. */
+export function phaseForHour(hour: number) {
+  if (hour >= 5 && hour < 9) return 'ARTIFICIAL DAWN'
+  if (hour >= 9 && hour < 17) return 'ARTIFICIAL NOON'
+  if (hour >= 17 && hour < 21) return 'CONDENSER DUSK'
+  return 'DEEP NIGHT CYCLE'
+}
+
 /** Hour curve: offices and trade peak around 13:00, nightlife around 22:00. */
 function hourFactor(hour: number, district: DistrictId) {
   const night = district === 'entertainment' || district === 'market'
@@ -214,6 +222,12 @@ export interface CascadeRule {
   message: (districtName: string, sourceTitle: string) => string
 }
 
+/**
+ * Longest failure chain. The rules form a loop (power → crime → power), so
+ * without a limit one blackout would keep the city in crisis forever.
+ */
+export const MAX_CASCADE_CHAIN = 2
+
 export const CASCADE_RULES: CascadeRule[] = [
   {
     from: 'power',
@@ -274,5 +288,6 @@ export function createCascadeEvent(rule: CascadeRule, source: CityEvent): CityEv
     startedAt: Date.now(),
     duration: 18_000 + Math.round(Math.random() * 14_000),
     severity: rule.severity,
+    chain: (source.chain ?? 0) + 1,
   }
 }

@@ -19,11 +19,11 @@ const TABS: Array<{ id: TabId; label: string; icon: IconName; color: string }> =
 const CONTENT: Record<Exclude<TabId, 'keys'>, { intro: string; rows: Array<[string, string]> }> = {
   start: {
     intro:
-      'NEXUS is a sealed underground megapolis rendered as a living isometric city. You enter as a linked citizen: your account, avatar and position persist between visits.',
+      'NEXUS is a sealed underground city that runs with or without you. You are one citizen in it: take contracts, earn credits, win over six factions and work your way up from drifter to city legend.',
     rows: [
-      ['LINK', 'Sign in at the access gate, or create a citizen. Your handle seeds your avatar suit and sigil.'],
-      ['HUD', 'Top bar: clock, weather and district telemetry. Bottom rail: terminal panels. Left: your citizen readout with MODE, STOP and LOG OUT.'],
-      ['ORIENTATION', 'This manual opens on your first visit and any time with ? or the help button on the side rail. ESC closes the topmost layer.'],
+      ['1. TAKE A JOB', 'Press J for the job board and accept a contract. Dots on the street lead to the first stop.'],
+      ['2. GET THERE', 'Walk with W A S D and hold SHIFT to sprint, or press AUTO-WALK. Next to the building, press E.'],
+      ['3. SPEND IT', 'Finish fast for a rush bonus. Buy boots, a maglev pass or a courier rig on the same board.'],
     ],
   },
   move: {
@@ -32,8 +32,10 @@ const CONTENT: Record<Exclude<TabId, 'keys'>, { intro: string; rows: Array<[stri
     rows: [
       ['W A S D / ARROWS', 'Walk relative to the screen. Hold SHIFT to sprint. Buildings block you; you slide along their walls.'],
       ['DOUBLE-CLICK STREET', 'Send your citizen walking to that spot. STOP, or pressing any movement key, cancels the route.'],
-      ['C', 'Toggle CITIZEN / SURVEY. In SURVEY, clicks select structures by silhouette and double-click focuses the camera.'],
-      ['CLICK BUILDING', 'In CITIZEN mode a single click opens the node record; a double-click focuses it.'],
+      ['C', 'Toggle CITIZEN / SURVEY. SURVEY freezes your citizen, and double-click moves the camera instead of walking.'],
+      ['CLICK BUILDING', 'Opens its node record, where WALK HERE sends your citizen to the door. Double-click focuses the camera.'],
+      ['SEE-THROUGH', 'When towers hide your citizen at street zoom, a window opens around them so you can see the street.'],
+      ['MAGLEV', 'Walk to a halt, then open TRANSIT and pick a destination. A ride costs 15 CR.'],
       ['PERSIST', 'Your position is saved locally and restored next visit. Walking pauses while any panel, search, help or facility view is open.'],
     ],
   },
@@ -45,12 +47,13 @@ const CONTENT: Record<Exclude<TabId, 'keys'>, { intro: string; rows: Array<[stri
       ['F', 'Photo mode: the HUD hides and a capture bar offers SCAN, SAVE VANTAGE, COPY LINK and EXPORT PNG.'],
       ['B', 'While in photo mode, pin the current camera as a saved vantage. Vantages live in the MAP panel.'],
       ['V', 'Structural scan overlay.'],
-      ['FOLLOW', 'Select a citizen, vehicle or train at street zoom and follow it; the camera tracks until you drag away.'],
+      ['FOLLOW', 'Select a citizen, vehicle or train at street zoom and follow it; the camera tracks until you drag away. Zooming keeps the lock.'],
     ],
   },
   terminal: {
-    intro: 'Seven terminal panels cover the city. Hotkeys never fire while you type in an input.',
+    intro: 'Eight terminal panels cover the city. Hotkeys never fire while you type in an input.',
     rows: [
+      ['J', 'JOBS: contracts, gear and your wallet.'],
       ['M / X / T', 'MAP (districts + saved vantages), SECTORS (district telemetry), TRANSIT (lines and vehicles).'],
       ['Y / N', 'SYSTEMS (city infrastructure) and MESSAGES (events + civic news).'],
       ['P / G', 'PROFILE (identity, wardrobe, account, LOG OUT) and SETTINGS.'],
@@ -82,7 +85,7 @@ const CONTENT: Record<Exclude<TabId, 'keys'>, { intro: string; rows: Array<[stri
       ['ENTER', 'Select a building, then ENTER FACILITY in its node record.'],
       ['FLOOR PLAN / SECTION', 'Toggle between a top-down floor plan with furniture and wandering occupants, and the exterior cross-section.'],
       ['FLOORS', 'The floor strip switches levels; each level has its own rooms, doors and furniture.'],
-      ['PEOPLE', 'Occupants wander in real time, scaled by occupancy and the hour. Click one for their readout.'],
+      ['PEOPLE', 'Occupants wander in real time, scaled by occupancy and the hour. Click one to talk; click the floor to walk.'],
       ['SYSTEMS', 'Power, security and comms toggles change the interior; cutting power darkens the plan.'],
     ],
   },
@@ -91,6 +94,9 @@ const CONTENT: Record<Exclude<TabId, 'keys'>, { intro: string; rows: Array<[stri
 const KEYS: Array<[string, string]> = [
   ['W A S D / ARROWS', 'Walk (citizen mode)'],
   ['SHIFT', 'Sprint'],
+  ['J', 'Job board'],
+  ['E', 'Do the job at the current stop'],
+  ['L', 'Lock the camera on your citizen'],
   ['C', 'Citizen / survey mode'],
   ['DOUBLE-CLICK', 'Walk to street / focus building'],
   ['M X T Y N P G', 'Terminal panels'],
@@ -124,7 +130,7 @@ export function Onboarding() {
           <div>
             <span className="onboarding-panel__eyebrow">CIVIC ORIENTATION // CAVERN 07</span>
             <h2>{onboardingDone ? 'FIELD MANUAL' : 'WELCOME TO NEXUS'}</h2>
-            <p>You are inside a sealed city. The interface is the skyline.</p>
+            <p>You have 40 credits and no reputation. Fix that.</p>
           </div>
           <button className="icon-btn icon-btn--small" onClick={() => (helpOpen ? setHelpOpen(false) : finishOnboarding())} title="Close manual">
             <Icon name="close" size={15} />

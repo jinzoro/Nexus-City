@@ -114,7 +114,7 @@ export function Landing({ city, social, error, disabled = false, leaving = false
           </h1>
           <p className="landing__kicker">UNDERGROUND MEGAPOLIS</p>
           <p className="landing__tagline">
-            Nine sectors, 2,500 towers and seven million souls under one cavern ceiling.
+            Nine sectors, 2,500 towers and twelve million souls under one cavern ceiling.
             Maglev lines, street traffic and a full night cycle keep running whether you
             watch or not — step in and the city answers.
           </p>

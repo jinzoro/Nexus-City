@@ -1,5 +1,5 @@
 /**
- * Builds the three cached static layers (ground, city, foreground) for a view.
+ * Builds the two cached static layers (ground, city) for a view.
  * Pure canvas work — no DOM APIs — so the same function runs on the main
  * thread and inside the OffscreenCanvas worker.
  */
@@ -7,7 +7,7 @@ import type { CityData } from '../types'
 import type { View } from './renderUtils'
 import { getBuildingBounds, isBoundsVisible, project } from './renderUtils'
 import { drawBuilding, drawProp, drawRailSegment } from './buildingRenderer'
-import { renderForeground, renderGround } from './groundRenderer'
+import { renderGround } from './groundRenderer'
 import type { Prop, RailLine } from '../types'
 
 type StaticEntry =
@@ -20,7 +20,6 @@ export function renderStaticLayers(
   city: CityData,
   groundCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   cityCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  fgCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
 ) {
@@ -54,5 +53,4 @@ export function renderStaticLayers(
     else if (entry.kind === 'prop') drawProp(cityCtx as CanvasRenderingContext2D, view, entry.prop)
     else drawRailSegment(cityCtx as CanvasRenderingContext2D, view, entry.line, entry.from, entry.to)
   }
-  renderForeground(fgCtx as CanvasRenderingContext2D, view)
 }

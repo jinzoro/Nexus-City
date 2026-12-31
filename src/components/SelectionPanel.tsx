@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Building } from '../types'
 import { getDistrict } from '../data/city'
 import { CROWN_LABELS, FACADE_LABELS, STREET_LABELS } from '../data/personality'
-import { buildingCodexId } from '../data/world'
+import { REACH, distanceToLot } from '../data/contracts'
 import { useCityStore } from '../state/useCityStore'
 import { formatNumber, Meter, SectionLabel, StatusBadge } from './ui'
 import { Icon } from './Icons'
@@ -84,16 +84,15 @@ export function SelectionPanel() {
   const addBookmark = useCityStore((s) => s.addBookmark)
   const setPhotoMode = useCityStore((s) => s.setPhotoMode)
   const pushToast = useCityStore((s) => s.pushToast)
-  const discoverCodex = useCityStore((s) => s.discoverCodex)
+  const walkToBuilding = useCityStore((s) => s.walkToBuilding)
   const [tick, setTick] = useState(0)
   const building = getBuilding(selectedId)
 
   useEffect(() => {
     if (!building) return
-    discoverCodex(buildingCodexId(building))
     const timer = window.setInterval(() => setTick((t) => t + 1), 1500)
     return () => window.clearInterval(timer)
-  }, [building, discoverCodex])
+  }, [building])
 
   if (!building) return null
   const district = getDistrict(building.district)
@@ -205,14 +204,12 @@ export function SelectionPanel() {
               className="action-btn action-btn--primary"
               onClick={() => {
                 const p = useCityStore.getState().player
-                const dx = Math.max(building.x - p.x, 0, p.x - (building.x + building.w))
-                const dy = Math.max(building.y - p.y, 0, p.y - (building.y + building.d))
-                const near = Math.hypot(dx, dy) <= 2.4
+                const near = distanceToLot(p.x, p.y, building) <= REACH
                 openFacility(near)
                 if (near) {
                   pushToast({
                     title: 'ENTERING ON FOOT',
-                    message: 'Walk the plan with WASD/arrows. Click an occupant to talk.',
+                    message: 'Walk with WASD or click the floor. Click an occupant to talk.',
                     severity: 'info',
                   })
                 }
@@ -221,7 +218,11 @@ export function SelectionPanel() {
               <Icon name="enter" size={15} />
               <span>ENTER FACILITY</span>
             </button>
-            <button className="action-btn" onClick={() => engine?.focusBuilding(building, Math.max(1.4, 1.5))}>
+            <button className="action-btn" onClick={() => walkToBuilding(building)}>
+              <Icon name="people" size={15} />
+              <span>WALK HERE</span>
+            </button>
+            <button className="action-btn" onClick={() => engine?.focusBuilding(building, 1.5)}>
               <Icon name="locate" size={15} />
               <span>LOCATE</span>
             </button>
@@ -245,7 +246,7 @@ export function SelectionPanel() {
                   name: building.name,
                   x: building.x + building.w / 2,
                   y: building.y + building.d / 2,
-                  zoom: Math.max(1.2, 1.4),
+                  zoom: 1.4,
                   district: building.district,
                 })
               }}
@@ -257,7 +258,7 @@ export function SelectionPanel() {
               className="action-btn"
               onClick={() => {
                 setPhotoMode(true)
-                engine?.focusBuilding(building, Math.max(1.4, 1.5))
+                engine?.focusBuilding(building, 1.5)
               }}
             >
               <Icon name="scan" size={15} />

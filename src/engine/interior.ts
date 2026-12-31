@@ -71,8 +71,8 @@ export interface Npc {
   built: number
   x: number
   y: number
-  tx: number
-  ty: number
+  /** Remaining route, as cell centres; empty while standing around. */
+  path: Array<{ x: number; y: number }>
   wait: number
   speed: number
   phase: number
@@ -328,7 +328,6 @@ export function spawnNpcs(
   const npcs: Npc[] = []
   const make = (visitor: boolean, self: boolean, name: string, body: string, visor: string, built: number): Npc => {
     const s = spot()
-    const t = spot()
     return {
       id: npcs.length,
       name,
@@ -340,8 +339,7 @@ export function spawnNpcs(
       built,
       x: s.x + 0.5,
       y: s.y + 0.5,
-      tx: t.x + 0.5,
-      ty: t.y + 0.5,
+      path: [],
       wait: rng() * 2,
       speed: 1.2 + rng() * 1.1,
       phase: rng() * Math.PI * 2,
@@ -391,65 +389,79 @@ export interface PlanPlayer {
   visor: string
   /** Silhouette variant, mirrors the profile's `built`. */
   built?: number
-  /** True while WASD is held, so the plan avatar plays the walk cycle. */
+  /** Click-to-walk route, as cell centres. */
+  path: Array<{ x: number; y: number }>
+  /** True while moving, so the plan avatar plays the walk cycle. */
   walking?: boolean
   label: string
 }
 
-export function stepNpcs(npcs: Npc[], plan: FloorPlan, dt: number, rngSeed: number) {
-  let t = rngSeed >>> 0
-  const rnd = () => {
-    t += 0x6d2b79f5
-    let r = Math.imul(t ^ (t >>> 15), 1 | t)
-    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r)
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296
-  }
-  const walkable: Array<{ x: number; y: number }> = []
-  for (let y = 1; y < PLAN_ROWS - 1; y++) {
-    for (let x = 1; x < PLAN_COLS - 1; x++) {
-      if (plan.cells[y * PLAN_COLS + x] === 1) walkable.push({ x, y })
+/** Shortest walk between two plan cells (4-way), as cell centres. */
+export function planPath(plan: FloorPlan, sx: number, sy: number, tx: number, ty: number) {
+  const start = Math.floor(sy) * PLAN_COLS + Math.floor(sx)
+  const goal = Math.floor(ty) * PLAN_COLS + Math.floor(tx)
+  if (start === goal || plan.cells[goal] !== 1) return []
+  const from = new Int16Array(plan.cells.length).fill(-1)
+  from[start] = start
+  const queue = [start]
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i]
+    if (cell === goal) break
+    // The outer ring is always wall, so neighbours never wrap around a row.
+    for (const next of [cell + 1, cell - 1, cell + PLAN_COLS, cell - PLAN_COLS]) {
+      if (plan.cells[next] !== 1 || from[next] !== -1) continue
+      from[next] = cell
+      queue.push(next)
     }
   }
-  if (!walkable.length) return
-  const blocked = (x: number, y: number) => {
-    const cx = Math.floor(x)
-    const cy = Math.floor(y)
-    if (cx < 0 || cy < 0 || cx >= PLAN_COLS || cy >= PLAN_ROWS) return true
-    return plan.cells[cy * PLAN_COLS + cx] !== 1
+  if (from[goal] === -1) return []
+  const path: Array<{ x: number; y: number }> = []
+  for (let c = goal; c !== start; c = from[c]) {
+    path.push({ x: (c % PLAN_COLS) + 0.5, y: Math.floor(c / PLAN_COLS) + 0.5 })
   }
+  return path.reverse()
+}
+
+/** Move `body` along its path; returns true while it is still walking. */
+export function followPlanPath(
+  body: { x: number; y: number; path: Array<{ x: number; y: number }> },
+  distance: number,
+) {
+  let left = distance
+  while (left > 0 && body.path.length) {
+    const wp = body.path[0]
+    const dx = wp.x - body.x
+    const dy = wp.y - body.y
+    const gap = Math.hypot(dx, dy)
+    if (gap <= left) {
+      body.x = wp.x
+      body.y = wp.y
+      body.path.shift()
+      left -= gap
+    } else {
+      body.x += (dx / gap) * left
+      body.y += (dy / gap) * left
+      left = 0
+    }
+  }
+  return body.path.length > 0
+}
+
+export function stepNpcs(npcs: Npc[], plan: FloorPlan, dt: number) {
   for (const n of npcs) {
     if (n.wait > 0) {
       n.wait -= dt
       continue
     }
-    const dx = n.tx - n.x
-    const dy = n.ty - n.y
-    const dist = Math.hypot(dx, dy)
-    if (dist < 0.15) {
-      const s = walkable[Math.floor(rnd() * walkable.length)]
-      n.tx = s.x + 0.5
-      n.ty = s.y + 0.5
-      n.wait = rnd() * 2.4
+    if (n.path.length) {
+      if (!followPlanPath(n, n.speed * dt)) n.wait = 0.6 + Math.random() * 4
       continue
     }
-    const step = Math.min(n.speed * dt, dist)
-    const vx = (dx / dist) * step
-    const vy = (dy / dist) * step
-    let moved = false
-    if (!blocked(n.x + vx, n.y)) {
-      n.x += vx
-      moved = true
-    }
-    if (!blocked(n.x, n.y + vy)) {
-      n.y += vy
-      moved = true
-    }
-    if (!moved) {
-      const s = walkable[Math.floor(rnd() * walkable.length)]
-      n.tx = s.x + 0.5
-      n.ty = s.y + 0.5
-      n.wait = rnd() * 0.8
-    }
+    // Pick somewhere else to be; an unreachable pick just means waiting a beat.
+    const x = 1 + Math.floor(Math.random() * (PLAN_COLS - 2))
+    const y = 1 + Math.floor(Math.random() * (PLAN_ROWS - 2))
+    n.path = planPath(plan, n.x, n.y, x, y)
+    if (!n.path.length) n.wait = 0.2
   }
 }
 
@@ -598,33 +610,24 @@ export function drawFloorPlan(
     ctx.fillText(r.label, px(r.x + 1) + 4, py(r.y + 1) + 9)
   }
 
-  // occupants
-  for (const n of npcs) {
-    const moving = n.wait <= 0
-    const bob = moving ? Math.sin(time * 8 + n.phase) * 0.6 : 0
+  // occupants: everyone wears the shared citizen sprite, visitors with a tag
+  for (const n of [...npcs].sort((a, b) => a.y - b.y)) {
+    const next = n.path[0]
+    const dx = next ? next.x - n.x : 0
+    const facing = dx > 0.05 ? 'right' : dx < -0.05 ? 'left' : 'down'
     const nx = px(n.x)
-    const ny = py(n.y) + bob
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'
-    ctx.fillRect(nx - 3, ny + 2, 7, 2)
-    ctx.fillStyle = n.body
-    ctx.fillRect(nx - 2, ny - 3, 5, 6)
-    ctx.fillStyle = n.visor
-    ctx.fillRect(nx - 1, ny - 4, 3, 2)
+    const groundY = py(n.y) + PLAN_CELL * 0.42
+    drawCitizen(ctx, { body: n.body, visor: n.visor, built: n.built }, nx, groundY, 0.75, {
+      facing,
+      walking: n.wait <= 0 && next !== undefined,
+      time: time + n.phase,
+      shadow: true,
+    })
     if (n.visitor) {
-      // Linked citizens wear the same sprite as their street avatar, just
-      // smaller, so a visitor looks like the person you met outside.
-      const groundY = py(n.y) + PLAN_CELL * 0.42
-      const facing: 'left' | 'right' | 'down' =
-        Math.abs(n.tx - n.x) > 0.1 ? (n.tx > n.x ? 'right' : 'left') : 'down'
-      drawCitizen(ctx, { body: n.body, visor: n.visor, built: n.built }, nx, groundY, 0.55, {
-        facing,
-        walking: moving,
-        time,
-      })
       ctx.font = '6px Silkscreen, monospace'
-      ctx.fillStyle = n.self ? '#63ff9b' : '#8ff8ff'
-      const tag = shortName(n.self ? `${n.name} (YOU)` : n.name)
-      ctx.fillText(tag, labelX(tag, nx), groundY - CITIZEN_SIZE * 0.55 - 3)
+      ctx.fillStyle = '#8ff8ff'
+      const tag = shortName(n.name)
+      ctx.fillText(tag, labelX(tag, nx), groundY - CITIZEN_SIZE * 0.75 - 3)
     }
   }
 

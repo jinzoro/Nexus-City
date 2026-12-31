@@ -115,7 +115,7 @@ export function Intro({ city, onEnter }: { city: CityData | null; onEnter: () =>
         <div className="intro__foot">
           <span><span className="live-dot" /> CIVIC MESH ONLINE</span>
           <span>CLICK OR PRESS ENTER</span>
-          <span>NX-8841 // CLEARANCE 04</span>
+          <span>SEED LOCKED</span>
         </div>
       </div>
     </div>

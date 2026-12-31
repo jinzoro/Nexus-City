@@ -6,6 +6,7 @@ import {
   type View,
   clamp,
   drawDiamond,
+  hasEvent,
   hash2,
   isBoundsVisible,
   line,
@@ -427,7 +428,7 @@ export function renderGround(ctx: CanvasRenderingContext2D, view: View) {
 }
 
 function drawWetStreets(ctx: CanvasRenderingContext2D, view: View) {
-  const raining = view.event?.type === 'rain'
+  const raining = hasEvent(view, 'rain')
   const strength = raining ? 1 : 0.28
   if (view.camera.zoom < 0.34) return
   ctx.save()

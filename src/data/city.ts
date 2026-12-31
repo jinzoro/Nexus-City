@@ -1275,9 +1275,9 @@ export function generateCity(seed: number = CITY_SEED_DEFAULT): CityData {
     let y: number
     if (axis === 'x') {
       x = ox + rng() * BLOCK_SIZE
-      y = oy + (rng() < 0.5 ? 1.8 : 9.9)
+      y = oy + (rng() < 0.5 ? 1.8 : 0.2)
     } else {
-      x = ox + (rng() < 0.5 ? 1.8 : 9.9)
+      x = ox + (rng() < 0.5 ? 1.8 : 0.2)
       y = oy + rng() * BLOCK_SIZE
     }
     pedestrians.push({
@@ -1299,11 +1299,11 @@ export function generateCity(seed: number = CITY_SEED_DEFAULT): CityData {
     'CAVERN GATE',
     'ARRAY PLATFORM',
     'CISTERN CROSS',
-    'HELIIX STATION',
-    'FOUNDRY STOPS',
+    'HELIX STATION',
+    'FOUNDRY STOP',
     'GRAND INTERCHANGE',
     'LAKESIDE HALT',
-    'VERTIGOS PLATFORM',
+    'VERTIGO PLATFORM',
     'RING TRANSFER',
     'MESH UMBILICAL',
     'FAR SPUR',

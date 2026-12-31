@@ -3,6 +3,7 @@ import { useSocialStore } from '../social/useSocialStore'
 import { Icon, type IconName } from './Icons'
 
 const ITEMS: Array<{ id: Exclude<PanelId, null>; label: string; icon: IconName; key: string }> = [
+  { id: 'jobs', label: 'JOBS', icon: 'jobs', key: 'J' },
   { id: 'map', label: 'MAP', icon: 'map', key: 'M' },
   { id: 'sectors', label: 'SECTORS', icon: 'sectors', key: 'X' },
   { id: 'transit', label: 'TRANSIT', icon: 'transit', key: 'T' },

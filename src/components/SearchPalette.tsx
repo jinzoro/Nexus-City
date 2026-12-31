@@ -105,9 +105,16 @@ export function SearchPalette() {
           const unknown = city.landmarks.filter((b) => !state.discovered.includes(b.id))
           const pool = unknown.length ? unknown : city.landmarks
           const pick = pool[Math.floor(Math.random() * pool.length)]
-          state.setSelected(pick)
           engine?.focusBuilding(pick, 1.15)
         },
+      },
+      {
+        id: 'cmd-jobs',
+        label: 'OPEN JOB BOARD',
+        detail: 'Street contracts, gear and your wallet',
+        icon: 'jobs',
+        color: '#63ff9b',
+        run: () => setPanel('jobs'),
       },
       {
         id: 'cmd-map',
@@ -201,10 +208,11 @@ export function SearchPalette() {
 
   const choose = (result: Result) => {
     if (result.kind === 'building') {
-      engine?.focusBuilding(result.building, Math.max(1.25, 1.3))
+      engine?.focusBuilding(result.building, 1.3)
       setPanel(null)
     } else if (result.kind === 'district') {
       engine?.focusDistrict(result.district.id, 0.95)
+      setPanel(null)
     } else {
       result.command.run()
     }

@@ -6,7 +6,8 @@ import { useCityStore } from '../state/useCityStore'
  * ("pinch to zoom / drag to pan"), auto-dismisses, tap to dismiss.
  */
 export function MobileHint() {
-  const introDone = useCityStore((s) => s.introDone)
+  const introDone = useCityStore((s) => s.introDone && s.onboardingDone)
+  const covered = useCityStore((s) => s.activePanel !== null || s.facilityOpen || s.searchOpen)
   const [dismissed, setDismissed] = useState(false)
   const [coarse, setCoarse] = useState(false)
 
@@ -24,7 +25,7 @@ export function MobileHint() {
     return () => window.clearTimeout(timer)
   }, [introDone, coarse])
 
-  if (!introDone || !coarse || dismissed) return null
+  if (!introDone || !coarse || dismissed || covered) return null
   return (
     <button type="button" className="mobile-hint" onClick={() => setDismissed(true)}>
       <span className="mobile-hint__glyph" aria-hidden="true">

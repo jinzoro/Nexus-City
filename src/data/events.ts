@@ -1,4 +1,4 @@
-import type { CityEvent, DistrictId } from '../types'
+import type { CityEvent, DistrictId, FactionId } from '../types'
 import { DISTRICTS, getDistrict } from './city'
 
 type Template = {
@@ -92,6 +92,22 @@ const TEMPLATES: Template[] = [
   },
 ]
 
+/**
+ * How the factions react when *you* push a civic-action button. Random events
+ * change nobody's opinion of you.
+ */
+export const CIVIC_REACTIONS: Partial<Record<CityEvent['type'], Partial<Record<FactionId, number>>>> = {
+  power: { guild: 3, civic: -5 },
+  festival: { kuro: 3, civic: 1 },
+  rain: { verdant: 3, aureus: -2 },
+  transit: { guild: 1, civic: -3 },
+  network: { cortex: 3, civic: -2 },
+  weather: { verdant: 2, aureus: -1 },
+}
+
+/** Seconds before the same civic action can be pushed again. */
+export const CIVIC_COOLDOWN = 90
+
 let eventCounter = 0
 
 export function createRandomEvent(activeTypes: Set<string> = new Set()): CityEvent {
@@ -101,12 +117,15 @@ export function createRandomEvent(activeTypes: Set<string> = new Set()): CityEve
   const district: DistrictId = template.district
     ? DISTRICTS[Math.floor(Math.random() * DISTRICTS.length)].id
     : 'central'
-  return createEventForType(template.type, district)
+  return buildEvent(template, district)
 }
 
-/** Build a deterministic event of a chosen type (used by player-triggered actions). */
+/** Build an event of a chosen type (used by player-triggered actions). */
 export function createEventForType(type: CityEvent['type'], preferredDistrict?: DistrictId): CityEvent {
-  const template = TEMPLATES.find((t) => t.type === type) ?? TEMPLATES[0]
+  return buildEvent(TEMPLATES.find((t) => t.type === type) ?? TEMPLATES[0], preferredDistrict)
+}
+
+function buildEvent(template: Template, preferredDistrict?: DistrictId): CityEvent {
   const district: DistrictId = template.district ? (preferredDistrict ?? 'central') : 'central'
   const districtName = getDistrict(district).name
   const [min, max] = template.duration

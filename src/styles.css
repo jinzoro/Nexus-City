@@ -7043,7 +7043,7 @@ kbd {
 
 .economy-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) minmax(40px, 1.2fr) 62px 44px;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(40px, 1.2fr) 62px 44px;
   align-items: center;
   gap: 6px;
   padding: 4px 7px;
@@ -7097,7 +7097,7 @@ kbd {
   }
 
   .economy-row {
-    grid-template-columns: 30px minmax(0, 1fr) 56px 40px;
+    grid-template-columns: 48px minmax(0, 1fr) 56px 40px;
   }
 
   .economy-row__bar {
@@ -8572,4 +8572,469 @@ kbd {
   .player-hud {
     bottom: 232px;
   }
+}
+
+/* ============================================================
+   JOBS: tracker card, board, gear
+   ============================================================ */
+
+.job-card {
+  --job-color: var(--cyan);
+  position: absolute;
+  top: 252px;
+  left: 20px;
+  width: 282px;
+  padding: 10px 11px 11px;
+  text-align: left;
+  color: var(--text-dim);
+  background: linear-gradient(180deg, rgba(8, 12, 24, 0.94), rgba(4, 6, 14, 0.9));
+  border: 1px solid color-mix(in srgb, var(--job-color) 40%, transparent);
+  border-left: 3px solid var(--job-color);
+  box-shadow: var(--shadow-panel);
+  z-index: 18;
+}
+
+.job-card--idle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--cyan);
+}
+
+.job-card--idle:hover {
+  border-color: var(--cyan);
+}
+
+.job-card--idle span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.job-card--idle strong {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--ice);
+}
+
+.job-card--idle small {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.job-card kbd {
+  min-width: 18px;
+  padding: 1px 5px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  text-align: center;
+  color: inherit;
+  border: 1px solid currentColor;
+}
+
+.job-card__head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--job-color);
+}
+
+.job-card__rush { color: var(--amber); }
+.job-card__late { color: var(--muted); }
+
+.job-card__title {
+  display: block;
+  margin-top: 7px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--ice);
+}
+
+.job-card__stop {
+  margin: 4px 0 9px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.job-card__stop::first-letter { text-transform: uppercase; }
+
+.job-card__stop em {
+  font-style: normal;
+  color: var(--job-color);
+}
+
+.job-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.job-card__distance {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ice);
+}
+
+.job-card__do {
+  width: 100%;
+  padding: 9px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #04131a;
+  background: var(--job-color);
+  animation: jobReady 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes jobReady {
+  from { box-shadow: 0 0 4px var(--job-color); }
+  to { box-shadow: 0 0 18px var(--job-color); }
+}
+
+.player-hud__credits {
+  margin-bottom: 4px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--amber);
+}
+
+.jobs-summary {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 1px;
+  background: rgba(80, 140, 180, 0.14);
+  border: 1px solid rgba(80, 140, 180, 0.14);
+}
+
+.jobs-summary > div {
+  padding: 9px 18px 9px 12px;
+  background: rgba(5, 8, 18, 0.95);
+}
+
+.jobs-summary span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.jobs-summary strong {
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--ice);
+}
+
+.job-grid,
+.gear-grid,
+.halt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.job-offer {
+  --job-color: var(--cyan);
+  display: flex;
+  flex-direction: column;
+  padding: 11px 12px;
+  border: 1px solid rgba(80, 140, 180, 0.2);
+  border-top: 2px solid var(--job-color);
+  background: rgba(7, 11, 22, 0.75);
+}
+
+.job-offer--active {
+  border-color: var(--job-color);
+}
+
+.job-offer header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.job-offer__faction { color: var(--job-color); }
+
+.job-offer h3 {
+  margin: 8px 0 3px;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: var(--ice);
+}
+
+.job-offer p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.job-offer ol {
+  flex: 1;
+  margin: 9px 0;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.6;
+  list-style: decimal;
+  color: var(--text-dim);
+}
+
+.job-offer__done {
+  color: var(--green);
+  text-decoration: line-through;
+}
+
+.job-offer footer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(80, 140, 180, 0.16);
+}
+
+.job-offer footer strong {
+  font-size: 17px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--amber);
+}
+
+.job-offer footer small {
+  flex: 1;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.gear-row,
+.halt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid rgba(80, 140, 180, 0.2);
+  background: rgba(7, 11, 22, 0.75);
+}
+
+.gear-row > div,
+.halt-row > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gear-row strong,
+.halt-row strong {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--ice);
+}
+
+.gear-row p,
+.halt-row small {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.gear-row--owned,
+.halt-row--here {
+  border-color: rgba(99, 255, 155, 0.4);
+}
+
+.halt-row > i {
+  width: 7px;
+  height: 7px;
+}
+
+.halt-row em {
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--green);
+}
+
+.civic-action:disabled,
+.dispatch-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.civic-action__rep {
+  display: flex;
+  gap: 8px;
+}
+
+.civic-action__rep b { font-weight: 400; }
+.rep-up { color: var(--green); }
+.rep-down { color: var(--red); }
+
+.panel-crash {
+  max-width: 420px;
+  margin: 18vh auto 0;
+  padding: 20px;
+  pointer-events: auto;
+  color: var(--text-dim);
+  background: #0a0d1a;
+  border: 1px solid var(--red);
+}
+
+.panel-crash strong {
+  font-weight: 400;
+  color: var(--red);
+}
+
+/* ============================================================
+   HUD LAYOUT: nothing may sit on top of anything else
+   ============================================================ */
+
+/* Left rail, bottom up: wire, coordinates, citizen. */
+.coord-rail { bottom: 124px; }
+.player-hud { bottom: 236px; }
+
+/* Right rail: controls stop above the minimap. */
+.side-controls {
+  top: 122px;
+  transform: none;
+}
+
+.nav-btn { min-width: 74px; }
+
+.map-panel__map .minimap { width: min(100%, 520px); }
+
+/* The hero wordmark is sized to its column, not the window. */
+.landing__title {
+  font-size: clamp(52px, 6.4vw, 92px);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* Short laptops: the coordinate readout is the least useful card. */
+@media (max-height: 780px) and (min-width: 761px) {
+  .coord-rail { display: none; }
+  .player-hud { bottom: 126px; }
+}
+
+@media (max-width: 980px) {
+  .job-card { width: 248px; }
+}
+
+@media (max-width: 760px) {
+  .side-controls {
+    top: auto;
+    bottom: 124px;
+  }
+
+  .job-card {
+    top: 132px;
+    left: 10px;
+    width: min(270px, calc(100vw - 76px));
+    padding: 8px 9px;
+  }
+
+  .job-card__title { margin-top: 4px; font-size: 13px; }
+  .job-card__stop { margin-bottom: 7px; font-size: 12px; }
+  .job-card__do { min-height: 40px; }
+
+  .jobs-summary { grid-template-columns: 1fr 1fr; }
+  .jobs-summary__track { grid-column: 1 / -1; }
+
+  .player-hud { bottom: 122px; }
+
+  .nav-btn {
+    min-width: 0;
+    padding-inline: 1px;
+  }
+
+  .nav-btn__label {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+
+  /* Sheets cover the lower half; clear the cards they would collide with. */
+  .app--selection .player-hud,
+  .app--entity .player-hud,
+  .app--selection .touch-stick,
+  .app--entity .touch-stick,
+  .app--selection .side-controls,
+  .app--entity .side-controls {
+    display: none;
+  }
+}
+
+@media (max-width: 460px) {
+  .topbar__left { display: none; }
+  .topbar__right { flex: 1; }
+  .sector-hud { flex: 1; }
+
+  .player-hud__actions { flex-direction: row; }
+}
+
+/* Eight labels do not fit on the narrowest phones; the icons do. */
+@media (max-width: 360px) {
+  .nav-btn:not(.nav-btn--active) .nav-btn__label { display: none; }
+}
+
+@media (pointer: coarse) {
+  .coord-rail { bottom: 146px; }
+  .player-hud { bottom: 258px; }
+}
+
+@media (pointer: coarse) and (max-width: 760px) {
+  .touch-stick { bottom: 118px; }
+  .player-hud { bottom: 216px; }
+  .coord-rail { display: none; }
+}
+
+@media (pointer: coarse) and (max-height: 520px) {
+  .player-hud,
+  .event-feed,
+  .news-ticker { display: none; }
+  .job-card { top: 64px; }
+}
+
+/* Toasts sit beside the zoom rail, not on top of it. */
+@media (min-width: 761px) {
+  .app:not(.app--selection):not(.app--entity) .toast-stack { right: 66px; }
+}
+
+/* Sector codes are one token; never break them at the hyphen. */
+.district-index__code,
+.economy-row__code,
+.facility-head__code {
+  min-width: 44px;
+  white-space: nowrap;
+}
+
+/* The gesture hint gets clear air instead of covering the stick and wire. */
+@media (pointer: coarse) {
+  .mobile-hint {
+    top: 40%;
+    bottom: auto;
+  }
+
+  .job-card kbd { display: none; }
+}
+
+.mobile-hint { width: min(340px, calc(100vw - 24px)); }
+
+@media (max-width: 360px) {
+  .player-hud__coords,
+  .player-hud__mode { display: none; }
+  .player-hud__credits { margin-bottom: 0; }
+}
+
+/* Short windows: the manual stays on the ? key so the rail clears the minimap. */
+@media (max-height: 720px) and (min-width: 761px) {
+  .side-controls__group:last-child { display: none; }
 }

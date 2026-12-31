@@ -64,19 +64,21 @@ NPC routines that move occupants between rooms by hour. Reuse `dialogue.ts` for
 the interaction text.
 - Value: turns facility view from a floor plan into a playable room.
 
-**F. Jobs and income for the citizen.**
+**F. Jobs and income for the citizen.** — *shipped: see `data/contracts.ts`. Left
+to do: cosmetics as a credit sink.*
 `sim/economy.ts` already tracks district income and power. Add per-district
 contracts (deliver, survey, patrol) that pay credits, with credits shown in the
 citizen HUD. Credits become the sink for cosmetic suits/visors.
 - Value: first real gameplay loop; gives the avatar a reason to walk.
 
-**G. Progression perks per faction.**
+**G. Progression perks per faction.** — *started: trusted factions (65+) pay 25% more.*
 Reputation exists but only gates text. Add one tangible perk per faction
 (faster transit, cheaper suits, police escort, access to restricted floors).
 
 ### Later
 
-**H. Transit riding.** Board a maglev at a halt, ride to another station, see the
+**H. Transit riding.** *(Shipped as instant travel between halts; the in-train view
+is still open.)* Board a maglev at a halt, ride to another station, see the
 city pass — the rails, trains and stations all exist already.
 **I. Weather that changes the walk.** Rain already renders; make it slow sprint,
 glow puddles under the citizen, and let interiors shelter you.
