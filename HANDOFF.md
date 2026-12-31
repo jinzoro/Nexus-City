@@ -1,7 +1,3 @@
-> **The default experience is now the chat town in `src/plaza/`; see `README.md`.**
-> Everything below describes the older isometric big city, which is an optional extra.
-> `Landing`, `AccountGate`, `PasswordReset` and `SessionLock` were replaced by `plaza/`.
-
 # NEXUS — Underground Megapolis
 
 A full-screen, browser-based pixel-art cyberpunk city where the city itself is the

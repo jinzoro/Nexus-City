@@ -6,7 +6,10 @@ import { createRandomEvent } from './data/events'
 import { ambient } from './audio/ambient'
 import { useCityStore } from './state/useCityStore'
 import { useSocialStore } from './social/useSocialStore'
-import './styles.css'
+import { Landing } from './components/Landing'
+import { PasswordReset } from './components/PasswordReset'
+import { SessionLock } from './components/SessionLock'
+import { attachSessionManager } from './social/session'
 import { PlayerHud } from './components/PlayerHud'
 import { TopBar } from './components/TopBar'
 import { BottomNav } from './components/BottomNav'
@@ -33,14 +36,10 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
-// Console hook for local debugging; stripped from production builds.
-if (import.meta.env.DEV) {
-  ;(window as unknown as { __nexus: typeof useCityStore }).__nexus = useCityStore
-}
-
-/** The isometric megacity. Accounts and the front door live in `plaza/`. */
-export default function App({ onExit }: { onExit: () => void }) {
+export default function App() {
   const [city, setCity] = useState<CityData | null>(null)
+  const [guestMode, setGuestMode] = useState(false)
+  const [landingLeaving, setLandingLeaving] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const introDone = useCityStore((s) => s.introDone)
   const finishIntro = useCityStore((s) => s.finishIntro)
@@ -58,21 +57,65 @@ export default function App({ onExit }: { onExit: () => void }) {
   const workerLayers = useCityStore((s) => s.workerLayers)
   const onboardingDone = useCityStore((s) => s.onboardingDone)
 
+  const socialEnabled = useSocialStore((s) => s.enabled)
+  const socialStatus = useSocialStore((s) => s.status)
+  const socialProfile = useSocialStore((s) => s.profile)
+  const socialAuthError = useSocialStore((s) => s.authError)
+  const socialSignIn = useSocialStore((s) => s.signIn)
+  const socialSignUp = useSocialStore((s) => s.signUp)
+  const socialSignOut = useSocialStore((s) => s.signOut)
+  const socialClearAuthError = useSocialStore((s) => s.clearAuthError)
+  const social = {
+    enabled: socialEnabled,
+    status: socialStatus,
+    profile: socialProfile,
+    authError: socialAuthError,
+    signIn: socialSignIn,
+    signUp: socialSignUp,
+    signOut: socialSignOut,
+    clearAuthError: socialClearAuthError,
+  }
+
+  // Init social on mount
+  useEffect(() => {
+    if (!social.enabled) return
+    useSocialStore.getState().init()
+  }, [social.enabled])
+
+  // Session manager: idle auto-lock, token refresh, cross-tab sign-out.
+  useEffect(() => attachSessionManager(), [])
+
   useEffect(() => {
     if (city) useCityStore.getState().setCity(city)
   }, [city])
 
-  // Compile the cavern once.
+  const signedIn =
+    guestMode || (social.enabled && social.status === 'online' && Boolean(social.profile))
+
+  // Compile the cavern once, up front: the landing page uses the same city as
+  // a live backdrop, and the engine reuses it after sign-in.
   useEffect(() => {
     if (city) return
     const handle = window.setTimeout(() => setCity(generateCity(CITY_SEED_DEFAULT)), 200)
     return () => window.clearTimeout(handle)
   }, [city])
 
+  // Crossfade the landing into the boot sequence on a successful sign-in.
+  const wasSignedIn = useRef(signedIn)
+  useEffect(() => {
+    if (signedIn && !wasSignedIn.current) {
+      wasSignedIn.current = true
+      setLandingLeaving(true)
+      const timer = window.setTimeout(() => setLandingLeaving(false), 540)
+      return () => window.clearTimeout(timer)
+    }
+    if (!signedIn) wasSignedIn.current = false
+  }, [signedIn])
+
   // Engine lifecycle
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !city) return
+    if (!canvas || !city || !signedIn) return
     const engine = new CityEngine(canvas, city, {
       onHover: (building, x, y) => useCityStore.getState().setHover(building, x, y),
       onSelect: (building) => useCityStore.getState().setSelected(building),
@@ -136,7 +179,7 @@ export default function App({ onExit }: { onExit: () => void }) {
       engine.destroy()
       useCityStore.getState().setEngine(null)
     }
-  }, [city])
+  }, [city, signedIn])
 
   // Keep engine render modes in sync with UI state.
   useEffect(() => {
@@ -393,6 +436,7 @@ export default function App({ onExit }: { onExit: () => void }) {
 
   return (
     <>
+      {signedIn ? (
         <div
           className={`app ${selectedId ? 'app--selection' : ''} ${
             selectedEntity ? 'app--entity' : ''
@@ -457,9 +501,21 @@ export default function App({ onExit }: { onExit: () => void }) {
           <Onboarding />
           <ToastStack />
           <MobileHint />
-          {!photoMode ? <button className="back-to-chat" onClick={onExit}>← Back to chat</button> : null}
           {!introDone ? <Intro city={city} onEnter={finishIntro} /> : null}
         </div>
+      ) : null}
+      {!signedIn || landingLeaving ? (
+        <Landing
+          city={city}
+          social={social}
+          error={social.authError}
+          disabled={!social.enabled}
+          leaving={landingLeaving}
+          onGuest={() => setGuestMode(true)}
+        />
+      ) : null}
+      <PasswordReset />
+      <SessionLock />
     </>
   )
 }
