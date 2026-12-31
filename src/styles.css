@@ -9038,3 +9038,17 @@ kbd {
 @media (max-height: 720px) and (min-width: 761px) {
   .side-controls__group:last-child { display: none; }
 }
+
+.back-to-chat {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 100000;
+  min-height: 40px;
+  padding: 8px 16px;
+  font: 600 16px/1.2 system-ui, sans-serif;
+  color: #2a2005;
+  background: #ffd166;
+  border-radius: 8px;
+  transform: translateX(-50%);
+}

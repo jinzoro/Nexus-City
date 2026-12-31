@@ -1,0 +1,227 @@
+/* NEXUS town: calm surfaces, normal sentences, 16px text, big targets. */
+
+@font-face {
+  font-family: 'Silkscreen';
+  src: url('/fonts/silkscreen-700.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: #11162e; overflow: hidden; }
+
+.pz-app, .pz-welcome, .pz-dialog, .pz-loading {
+  --ink: #eef2ff;
+  --soft: #aab6dc;
+  --surface: #1b2245;
+  --raised: #262f5b;
+  --line: #37427a;
+  --main: #ffd166;
+  --bad: #ff9a9a;
+  --good: #8ee6a4;
+  color: var(--ink);
+  font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0;
+}
+
+.pz-app *, .pz-welcome *, .pz-dialog * { box-sizing: border-box; }
+.pz-app :is(h1, h2, p, ul), .pz-welcome :is(h1, h2, p, ul), .pz-dialog :is(h1, h2, p, ul) { margin: 0; padding: 0; }
+.pz-app button, .pz-welcome button, .pz-dialog button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.pz-app :focus-visible, .pz-welcome :focus-visible, .pz-dialog :focus-visible { outline: 3px solid #5fd8ff; outline-offset: 2px; }
+
+.pz-logo {
+  font: 700 26px/1 'Silkscreen', monospace;
+  color: var(--main);
+}
+
+.pz-muted { color: var(--soft); font-size: 15px; }
+.pz-note { color: var(--good); font-size: 15px; }
+.pz-error { color: var(--bad); font-size: 15px; }
+.pz-loading { padding: 40px; }
+
+.pz-app .pz-btn, .pz-welcome .pz-btn, .pz-dialog .pz-btn {
+  min-height: 42px;
+  padding: 8px 16px;
+  font-weight: 600;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pz-app .pz-btn:hover, .pz-welcome .pz-btn:hover, .pz-dialog .pz-btn:hover { border-color: var(--soft); }
+.pz-app .pz-btn--main, .pz-welcome .pz-btn--main, .pz-dialog .pz-btn--main { color: #2a2005; background: var(--main); border-color: var(--main); }
+.pz-dialog .pz-btn--danger { color: var(--bad); }
+.pz-app button:disabled, .pz-welcome button:disabled, .pz-dialog button:disabled { opacity: 0.5; cursor: default; }
+.pz-app .pz-link, .pz-welcome .pz-link, .pz-dialog .pz-link { padding: 6px 0; color: #8fdcff; text-decoration: underline; text-underline-offset: 3px; }
+
+.pz-app :is(input, select), .pz-welcome input, .pz-dialog :is(input, select) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--ink);
+  background: #11162e;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  user-select: text;
+}
+.pz-app ::placeholder, .pz-welcome ::placeholder, .pz-dialog ::placeholder { color: #8290bf; opacity: 1; }
+
+/* ---- layout ---- */
+.pz-app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: 'bar chat' 52px 'town chat' minmax(0, 1fr) / minmax(0, 1fr) 380px;
+}
+
+.pz-bar { grid-area: bar; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #11162e; }
+.pz-bar__online { flex: 1; white-space: nowrap; color: var(--good); font-size: 15px; }
+.pz-app .pz-me { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 12px; font-weight: 600; background: var(--raised); border-radius: 8px; }
+
+.pz-town { grid-area: town; position: relative; overflow: hidden; background: #2d3765; }
+.pz-town canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+
+.pz-app .pz-place {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 3px 12px;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  color: #141a36;
+  background: var(--room);
+  border-radius: 8px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.pz-place:hover { filter: brightness(1.12); }
+.pz-app .pz-place--here { outline: 3px solid #fff; }
+.pz-place__count { min-width: 22px; padding: 0 6px; font-size: 14px; text-align: center; color: #fff; background: #141a36; border-radius: 6px; }
+.pz-dot { width: 11px; height: 11px; background: #e0245e; border: 2px solid #fff; border-radius: 50%; }
+
+.pz-hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 16px !important;
+  text-align: center;
+  color: #141a36;
+  background: #fff;
+  border-radius: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ---- chat ---- */
+.pz-chat { grid-area: chat; position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.pz-tabs { display: flex; min-height: 52px; background: #11162e; }
+.pz-app .pz-tabs button { flex: 1; font-weight: 600; color: var(--soft); white-space: nowrap; border-bottom: 3px solid transparent; }
+.pz-app .pz-tabs button[aria-selected='true'] { color: var(--ink); border-color: var(--main); }
+.pz-tabs__count { color: var(--soft); font-weight: 400; }
+.pz-badge { display: inline-block; min-width: 22px; padding: 0 6px; font-size: 14px; font-weight: 700; text-align: center; color: #fff; background: #d81b60; border-radius: 11px; }
+
+/* On wide screens the map itself is the room picker. */
+.pz-rooms { display: none; }
+
+.pz-list-wrap { position: relative; display: flex; flex: 1; min-height: 0; }
+.pz-list { flex: 1; min-width: 0; padding: 14px 16px !important; overflow-y: auto; overscroll-behavior: contain; user-select: text; }
+.pz-list__head { margin: 18px 0 6px !important; font: 600 15px/1.3 system-ui, sans-serif; color: var(--soft); }
+.pz-empty { padding: 24px 8px !important; text-align: center; color: var(--soft); }
+
+.pz-msg { margin-top: 14px; }
+.pz-msg--grouped { margin-top: 3px; }
+.pz-msg__who { display: flex; align-items: baseline; gap: 8px; font-weight: 700; }
+.pz-msg__who time, .pz-row time { font-size: 13px; font-weight: 400; color: var(--soft); }
+.pz-app .pz-msg__who button { padding: 0; font-weight: 700; }
+.pz-msg__who button:hover { text-decoration: underline; }
+.pz-msg__text { overflow-wrap: anywhere; }
+.pz-msg__text--sending { opacity: 0.6; }
+.pz-msg__text--failed { color: var(--bad); }
+.pz-msg__retry { font-size: 14px !important; }
+
+.pz-app .pz-jump { position: absolute; bottom: 10px; left: 50%; padding: 6px 14px; font-weight: 600; color: #2a2005; background: var(--main); border-radius: 8px; transform: translateX(-50%); }
+.pz-chat__error { padding: 8px 16px !important; background: #3a1c33; }
+.pz-typing { min-height: 22px; padding: 0 16px !important; font-size: 14px; color: var(--soft); }
+
+.pz-compose { padding: 8px 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.pz-compose__row { display: flex; gap: 8px; }
+.pz-quick { display: flex; gap: 4px; margin-bottom: 6px; }
+.pz-app .pz-quick button { min-width: 42px; min-height: 36px; font-size: 20px; line-height: 1; border-radius: 8px; }
+.pz-quick button:hover { background: var(--raised) !important; }
+
+.pz-thread-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.pz-app .pz-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 10px; text-align: left; border-radius: 8px; }
+.pz-row:hover { background: var(--raised) !important; }
+.pz-row > span:not(.pz-badge) { flex: 1; min-width: 0; }
+.pz-row strong, .pz-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-row small { font-size: 14px; color: var(--soft); }
+.pz-row--away { opacity: 0.75; }
+
+/* ---- welcome ---- */
+.pz-welcome { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.pz-welcome__town { position: fixed; inset: 0; overflow: hidden; opacity: 0.55; }
+.pz-welcome__town canvas { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.pz-card { position: relative; width: min(400px, 100%); padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.pz-card .pz-logo { font-size: 44px; }
+.pz-card__lead { margin: 10px 0 20px !important; font-size: 18px; }
+.pz-card form, .pz-dialog form { display: grid; gap: 14px; }
+.pz-card label, .pz-dialog label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
+.pz-card__links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 14px; }
+.pz-card > .pz-muted { margin-top: 14px; }
+.pz-card > .pz-btn { margin-top: 14px; margin-right: 14px; }
+.pz-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 14px; color: var(--soft); list-style: none; }
+.pz-rules__ok { color: var(--good); }
+
+/* ---- dialogs ---- */
+.pz-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.pz-dialog::backdrop { background: rgba(8, 11, 26, 0.7); }
+.pz-dialog__body { display: grid; gap: 18px; padding: 20px; }
+.pz-dialog header { display: flex; align-items: center; justify-content: space-between; }
+.pz-dialog h2 { font: 700 21px/1.2 system-ui, sans-serif; overflow-wrap: anywhere; }
+.pz-person { display: flex; align-items: center; gap: 18px; }
+.pz-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pz-actions--end { padding-top: 16px; border-top: 1px solid var(--line); }
+.pz-look { display: flex; gap: 20px; }
+.pz-look > svg { flex-shrink: 0; background: #11162e; border-radius: 8px; }
+.pz-label { display: block; margin: 0 0 4px; font-size: 14px; color: var(--soft); }
+.pz-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pz-dialog .pz-swatches button { width: 32px; height: 32px; border: 3px solid transparent; border-radius: 8px; }
+.pz-dialog .pz-swatches--shape button { width: 40px; height: 40px; background: #11162e; }
+.pz-dialog .pz-swatches button[aria-pressed='true'] { border-color: #fff; }
+.pz-dialog .pz-inline { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+.pz-dialog details { padding-top: 14px; border-top: 1px solid var(--line); }
+.pz-dialog summary { font-weight: 600; cursor: pointer; }
+.pz-dialog details > * + * { margin-top: 14px !important; }
+
+/* ---- phones: map on top, chat below ---- */
+@media (max-width: 800px) {
+  .pz-app { grid-template: 'bar' 48px 'town' minmax(0, 42fr) 'chat' minmax(0, 58fr) / minmax(0, 1fr); }
+  .pz-chat { border-left: 0; }
+  .pz-tabs { min-height: 46px; }
+  .pz-rooms { display: flex; flex-shrink: 0; gap: 6px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
+    .pz-rooms .pz-dot { display: inline-block; margin-left: 6px; }
+  .pz-app .pz-rooms button { min-height: 36px; padding: 4px 12px; white-space: nowrap; border: 1px solid; border-radius: 8px; }
+  .pz-app .pz-rooms button[aria-current='true'] { color: #141a36; background: #fff; }
+  .pz-list { padding-block: 6px !important; }
+  .pz-app .pz-place { min-height: 30px; font-size: 14px; }
+  .pz-card { padding: 22px; }
+  .pz-bar { gap: 10px; padding: 0 10px; }
+  .pz-bar .pz-logo { font-size: 20px; }
+}
+
+/* Short screens (keyboard open, landscape phones): the chat matters most. */
+@media (max-width: 800px) and (max-height: 520px) {
+  .pz-app { grid-template: 'chat' minmax(0, 1fr) / minmax(0, 1fr); }
+  .pz-bar, .pz-town, .pz-quick, .pz-rooms { display: none; }
+}
+
+@media (max-height: 520px) and (min-width: 801px) {
+  .pz-quick { display: none; }
+}

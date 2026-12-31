@@ -1,14 +1,14 @@
 {
-  "name": "NEXUS // Underground Megapolis",
+  "name": "NEXUS",
   "short_name": "NEXUS",
-  "description": "A living pixel-art cyberpunk undercity in your browser: explore nine sectors, ride maglevs, survive the night cycle.",
+  "description": "A tiny pixel city for chatting. Walk around, meet people, talk.",
   "id": "nexus-underground",
   "start_url": "/",
   "scope": "/",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "any",
-  "background_color": "#05040c",
-  "theme_color": "#05040c",
+  "background_color": "#11162e",
+  "theme_color": "#11162e",
   "categories": ["games", "entertainment"],
   "icons": [
     {
